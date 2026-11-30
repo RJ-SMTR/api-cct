@@ -54,6 +54,21 @@ export class AuditoriaController {
     return this.service.revisarQuarentena(id, 'rejeitar', Number(req.user.id), body.observacao);
   }
 
+  /** O que a aprovação em lote vai aplicar: quantidade, ordens e diferença de valor. */
+  @Get('quarentena-pendentes/resumo')
+  resumoPendentes(@Query() q: Record<string, string>) {
+    return this.service.resumoPendentes({ bqId: numero(q.bqId) });
+  }
+
+  /** Aprova um lote de pendentes (até o `ateId` do resumo); a tela repete a chamada enquanto houver restantes. */
+  @Post('quarentena-pendentes/aprovar')
+  aprovarPendentes(@Body() body: { ateId: number; aposId?: number; bqId?: number; observacao?: string }, @Req() req: any) {
+    return this.service.aprovarPendentes(
+      { ateId: body?.ateId, aposId: body?.aposId, bqId: body?.bqId ? Number(body.bqId) : undefined, observacao: body?.observacao },
+      Number(req.user.id),
+    );
+  }
+
   @Get('reconciliacao')
   reconciliacao(@Query() q: Record<string, string>) {
     return this.service.reconciliacao(
