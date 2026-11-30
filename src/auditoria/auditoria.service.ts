@@ -1,4 +1,4 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { TABELAS_AUDITADAS } from 'src/database/migrations/1791400000000-CreateAuditoria';
 import {
@@ -16,6 +16,29 @@ export interface Paginacao {
 }
 
 export const MAX_PAGE_SIZE = 200;
+
+/** Itens aprovados por chamada na aprovação em lote: a tela chama em sequência, sem estourar o tempo da requisição. */
+export const TAMANHO_LOTE_APROVACAO = 50;
+
+export interface ResumoPendentes {
+  quantidade: number;
+  ordens: number;
+  /** Ordens já em agrupamento/pagamento. */
+  agrupadas: number;
+  /** Maior id pendente neste retrato: a aprovação em lote não passa dele. */
+  ateId: number | null;
+  /** Quanto os valores mudam ao aprovar tudo (novo - atual). */
+  diferencaValor: string;
+  diferencaGratuidade: string;
+}
+
+export interface PedidoAprovacaoLote {
+  ateId: number;
+  /** Continua depois deste id (0 no primeiro lote). */
+  aposId?: number;
+  bqId?: number;
+  observacao?: string;
+}
 
 /** Normaliza page/pageSize vindos da query string. */
 export function paginar(page?: unknown, pageSize?: unknown): Paginacao {
@@ -59,6 +82,8 @@ const TIPO_COLUNA: Record<CampoComparado, 'numeric' | 'date' | 'text'> = {
 
 @Injectable()
 export class AuditoriaService {
+  private readonly logger = new Logger(AuditoriaService.name);
+
   constructor(private readonly dataSource: DataSource) {}
 
   private async listar<T = any>(
@@ -114,6 +139,83 @@ export class AuditoriaService {
       `(q.status = 'pendente') DESC, q.id DESC`,
       pag,
     );
+  }
+
+  /** Retrato dos itens pendentes (todos ou de um bqId), para confirmar a aprovação em lote. */
+  async resumoPendentes(filtro: { bqId?: number }): Promise<ResumoPendentes> {
+    const cond = new Condicoes().adicionar('q.bq_id = ?', filtro.bqId);
+    const where = cond.where ? `${cond.where} AND q.status = 'pendente'` : `WHERE q.status = 'pendente'`;
+    // A diferença usa, por ordem, a versão pendente mais nova de cada campo: aprovando em sequência é ela que fica.
+    const diferenca = (campo: 'valor' | 'valorGratuidade') => `
+      COALESCE((
+        SELECT sum((u.dados_bq->>'${campo}')::numeric - COALESCE(o."${campo}", 0)::numeric)
+          FROM (SELECT DISTINCT ON (ordem_pagamento_id) ordem_pagamento_id, dados_bq
+                  FROM pendentes WHERE '${campo}' = ANY(campos_divergentes)
+                 ORDER BY ordem_pagamento_id, id DESC) u
+          JOIN ordem_pagamento o ON o.id = u.ordem_pagamento_id
+      ), 0)::numeric(18,2)::text`;
+    const [resumo] = await this.dataSource.query(
+      `WITH pendentes AS (SELECT q.* FROM ordem_pagamento_quarentena q ${where})
+       SELECT count(*)::int AS quantidade,
+              count(DISTINCT p.ordem_pagamento_id)::int AS ordens,
+              count(DISTINCT p.ordem_pagamento_id) FILTER (
+                WHERE op."ordemPagamentoAgrupadoId" IS NOT NULL OR op."ordemPagamentoAgrupadoGratuidadeId" IS NOT NULL
+              )::int AS agrupadas,
+              max(p.id)::int AS "ateId",
+              ${diferenca('valor')} AS "diferencaValor",
+              ${diferenca('valorGratuidade')} AS "diferencaGratuidade"
+         FROM pendentes p LEFT JOIN ordem_pagamento op ON op.id = p.ordem_pagamento_id`,
+      cond.params,
+    );
+    return resumo;
+  }
+
+  /**
+   * Aprova um lote de itens pendentes, do mais antigo para o mais novo, com a mesma regra da aprovação individual
+   * (uma transação e um registro de auditoria por item). Um item com erro não impede os demais.
+   */
+  async aprovarPendentes(pedido: PedidoAprovacaoLote, usuarioId: number) {
+    const ateId = Number(pedido.ateId);
+    const aposId = Number(pedido.aposId ?? 0);
+    if (!Number.isInteger(ateId) || ateId <= 0 || !Number.isInteger(aposId) || aposId < 0) {
+      throw new HttpException({ error: 'Lote de aprovação inválido.' }, HttpStatus.UNPROCESSABLE_ENTITY);
+    }
+    const cond = new Condicoes().adicionar('id <= ?', ateId).adicionar('id > ?', aposId).adicionar('bq_id = ?', pedido.bqId);
+    const pendentes = `${cond.where} AND status = 'pendente'`;
+    const lote: Array<{ id: string | number }> = await this.dataSource.query(
+      `SELECT id FROM ordem_pagamento_quarentena ${pendentes} ORDER BY id LIMIT ${TAMANHO_LOTE_APROVACAO}`,
+      cond.params,
+    );
+
+    const observacao = pedido.observacao?.trim();
+    const motivo = observacao ? `Aprovação em lote: ${observacao}` : 'Aprovação em lote.';
+    const falhas: Array<{ id: number; erro: string }> = [];
+    let aprovadas = 0;
+    let ultimoId = aposId;
+    for (const item of lote) {
+      const id = Number(item.id);
+      ultimoId = id;
+      try {
+        await this.revisarQuarentena(id, 'aprovar', usuarioId, motivo);
+        aprovadas++;
+      } catch (error) {
+        falhas.push({ id, erro: this.mensagemDaFalha(id, error) });
+      }
+    }
+
+    const resto = new Condicoes().adicionar('id <= ?', ateId).adicionar('id > ?', ultimoId).adicionar('bq_id = ?', pedido.bqId);
+    const [{ restantes }] = await this.dataSource.query(
+      `SELECT count(*)::int AS restantes FROM ordem_pagamento_quarentena ${resto.where} AND status = 'pendente'`,
+      resto.params,
+    );
+    return { aprovadas, falhas, ultimoId, restantes };
+  }
+
+  private mensagemDaFalha(id: number, error: unknown): string {
+    const resposta = error instanceof HttpException ? (error.getResponse() as { error?: string }) : null;
+    if (resposta?.error) return resposta.error;
+    this.logger.error(`Aprovação em lote: falha no item ${id}: ${(error as Error)?.message}`, (error as Error)?.stack);
+    return 'Erro inesperado ao aplicar (ver o log do servidor).';
   }
 
   /**
