@@ -214,6 +214,23 @@ export class OrdemPagamentoController {
     });
   }
 
+  /** Evolução mês a mês do favorecido: pago e a pagar. Usuário comum só consulta a própria (canProceed). */
+  @Get('evolucao-mensal')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth()
+  @ApiQuery(CommonApiParams.userId)
+  @ApiQuery({ name: 'meses', required: false, type: Number, description: 'Quantidade de meses (1 a 36). Padrão 12.' })
+  @HttpCode(HttpStatus.OK)
+  async getEvolucaoMensal(
+    @Request() request: IRequest,
+    @Query('userId', new ParseNumberPipe({ min: 1, optional: false })) userId: number,
+    @Query('meses') meses?: string,
+  ) {
+    this.logger.log(getRequestLog(request));
+    canProceed(request, Number(userId));
+    return this.ordemPagamentoService.getEvolucaoMensal(Number(userId), Number(meses));
+  }
+
   @Get('diario/:ordemPagamentoId')
   @UseGuards(AuthGuard('jwt'))
   @SerializeOptions({ groups: ['me'] })
