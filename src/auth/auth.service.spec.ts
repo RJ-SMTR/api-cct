@@ -180,6 +180,26 @@ describe('AuthService', () => {
         }),
       ).rejects.toThrowError();
     });
+
+    it('should not authenticate an inactive agent, even with the right password', async () => {
+      const user = new User({
+        id: 1,
+        cpfCnpj: '16322676313',
+        provider: AuthProvidersEnum.email,
+        password: 'hashed-password',
+      });
+      user.role = new Role(RoleEnum.agentes);
+      user.status = { id: StatusEnum.inactive } as any;
+
+      jest.spyOn(usersService, 'findManyByNormalizedCpf').mockResolvedValue([user]);
+      jest.spyOn(bcrypt, 'compare').mockImplementation(async () => true);
+      const sign = jest.spyOn(jwtService, 'sign').mockReturnValue('token');
+
+      await expect(
+        authService.validateCpfLogin({ cpf: '163.226.763-13', password: 'secret' }),
+      ).rejects.toMatchObject({ status: 401, response: { details: { status: 'notActive' } } });
+      expect(sign).not.toHaveBeenCalled();
+    });
   });
 
   xdescribe('resendRegisterMail', () => {
