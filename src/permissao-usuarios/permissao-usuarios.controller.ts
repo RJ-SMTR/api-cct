@@ -5,6 +5,7 @@ import { Roles } from 'src/roles/roles.decorator';
 import { RoleEnum } from 'src/roles/roles.enum';
 import { RolesGuard } from 'src/roles/roles.guard';
 import { AlterarPermissaoDto } from './dto/alterar-permissao.dto';
+import { EditarCadastroDto } from './dto/editar-cadastro.dto';
 import { PermissaoUsuariosService } from './permissao-usuarios.service';
 
 /** Permissão de Usuários (Administração do Sistema): só a role Admin Master TI. */
@@ -32,6 +33,16 @@ export class PermissaoUsuariosController {
   @Get('perfis')
   perfis(@Req() req: any) {
     return this.service.listarPerfis(Number(req.user.id));
+  }
+
+  @Get(':id')
+  obter(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    return this.service.obterCadastro(id, Number(req.user.id));
+  }
+
+  @Patch(':id/cadastro')
+  editarCadastro(@Param('id', ParseIntPipe) id: number, @Body() body: EditarCadastroDto, @Req() req: any) {
+    return this.service.editarCadastro(id, body, Number(req.user.id));
   }
 
   @Patch(':id')

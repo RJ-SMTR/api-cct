@@ -14,6 +14,7 @@ describe('PermissaoUsuariosService', () => {
   let perfilDoSolicitante: number;
   let usuarios: any;
   let perfis: any;
+  let convites: any;
   let consulta: any;
   let service: PermissaoUsuariosService;
 
@@ -37,7 +38,105 @@ describe('PermissaoUsuariosService', () => {
       find: jest.fn().mockResolvedValue(PERFIS),
       findOne: jest.fn(async ({ where: { id } }) => PERFIS.find((p) => p.id === id) ?? null),
     };
-    service = new PermissaoUsuariosService(usuarios, perfis);
+    convites = {
+      findRecentByUser: jest.fn().mockResolvedValue({ id: 700 }),
+      update: jest.fn(),
+    };
+    service = new PermissaoUsuariosService(usuarios, perfis, convites);
+  });
+
+  describe('editarCadastro', () => {
+    const cadastro = {
+      id: ALVO,
+      fullName: 'Maria',
+      email: 'maria@x.com',
+      phone: '2199',
+      cpfCnpj: '12345678900',
+      permitCode: '999',
+      bloqueado: false,
+      status: { id: 1 },
+      bankCode: 104,
+      bankAgency: '0001',
+      bankAccount: '123',
+      bankAccountDigit: '1',
+      bankAccountType: 'corrente',
+      role: PERFIS[1],
+    };
+
+    beforeEach(() => {
+      usuarios.findOne = jest.fn(async ({ where }) => {
+        if (where.id === ADMIN_TI) return { id: ADMIN_TI, role: { id: perfilDoSolicitante } };
+        if (where.id === ALVO) return cadastro;
+        return null; // ninguém mais tem o mesmo e-mail/CPF/código
+      });
+    });
+
+    it('grava só o que mudou', async () => {
+      await service.editarCadastro(ALVO, { nome: 'Maria Souza', phone: '2199' }, ADMIN_TI);
+      expect(usuarios.update).toHaveBeenCalledWith({ id: ALVO }, { fullName: 'Maria Souza' });
+    });
+
+    it('não grava nada quando nada mudou', async () => {
+      await service.editarCadastro(ALVO, { nome: 'Maria', bloqueado: false, ativo: true }, ADMIN_TI);
+      expect(usuarios.update).not.toHaveBeenCalled();
+    });
+
+    it('troca ativo e bloqueado', async () => {
+      await service.editarCadastro(ALVO, { ativo: false, bloqueado: true }, ADMIN_TI);
+      expect(usuarios.update).toHaveBeenCalledWith({ id: ALVO }, { bloqueado: true, status: { id: 2 } });
+    });
+
+    it('guarda o banco anterior e a data quando os dados bancários mudam', async () => {
+      await service.editarCadastro(ALVO, { bankCode: 341, bankAccount: '999' }, ADMIN_TI);
+      const [, dados] = usuarios.update.mock.calls[0];
+      expect(dados).toMatchObject({ bankCode: 341, bankAccount: '999', previousBankCode: 104 });
+      expect(dados.bankDataUpdatedAt).toBeInstanceOf(Date);
+    });
+
+    it('não mexe na data do banco quando só o tipo da conta muda', async () => {
+      await service.editarCadastro(ALVO, { bankAccountType: 'poupanca' }, ADMIN_TI);
+      expect(usuarios.update).toHaveBeenCalledWith({ id: ALVO }, { bankAccountType: 'poupanca' });
+    });
+
+    it('acompanha o convite quando o e-mail muda', async () => {
+      await service.editarCadastro(ALVO, { email: 'nova@x.com' }, ADMIN_TI);
+      expect(usuarios.update).toHaveBeenCalledWith({ id: ALVO }, { email: 'nova@x.com' });
+      expect(convites.update).toHaveBeenCalledWith(700, { email: 'nova@x.com' }, 'editarCadastro()');
+    });
+
+    it('recusa e-mail, CPF ou código que já são de outro usuário', async () => {
+      usuarios.findOne = jest.fn(async ({ where }) => {
+        if (where.id === ADMIN_TI) return { id: ADMIN_TI, role: { id: perfilDoSolicitante } };
+        if (where.id === ALVO) return cadastro;
+        return { id: 55 };
+      });
+      for (const dto of [{ email: 'outra@x.com' }, { cpfCnpj: '98765432100' }, { permitCode: '1' }]) {
+        await expect(service.editarCadastro(ALVO, dto, ADMIN_TI)).rejects.toMatchObject({ status: HttpStatus.UNPROCESSABLE_ENTITY });
+      }
+      expect(usuarios.update).not.toHaveBeenCalled();
+    });
+
+    it('ninguém desativa nem bloqueia a si mesmo', async () => {
+      for (const dto of [{ ativo: false }, { bloqueado: true }]) {
+        await expect(service.editarCadastro(ADMIN_TI, dto, ADMIN_TI)).rejects.toMatchObject({ status: HttpStatus.UNPROCESSABLE_ENTITY });
+      }
+      expect(usuarios.update).not.toHaveBeenCalled();
+    });
+
+    it('recusa quem não é Admin Master TI e usuário inexistente', async () => {
+      await expect(service.editarCadastro(777, { nome: 'X' }, ADMIN_TI)).rejects.toMatchObject({ status: HttpStatus.NOT_FOUND });
+      perfilDoSolicitante = RoleEnum.admin;
+      await expect(service.editarCadastro(ALVO, { nome: 'X' }, ADMIN_TI)).rejects.toMatchObject({ status: HttpStatus.FORBIDDEN });
+      await expect(service.obterCadastro(ALVO, ADMIN_TI)).rejects.toMatchObject({ status: HttpStatus.FORBIDDEN });
+      expect(usuarios.update).not.toHaveBeenCalled();
+    });
+
+    it('devolve o cadastro sem senha nem hash', async () => {
+      const resultado = await service.obterCadastro(ALVO, ADMIN_TI);
+      expect(resultado).toMatchObject({ id: ALVO, nome: 'Maria', ativo: true, bloqueado: false, bankCode: 104, phone: '2199' });
+      expect(resultado).not.toHaveProperty('password');
+      expect(resultado).not.toHaveProperty('hash');
+    });
   });
 
   it('grava só o perfil novo e devolve o usuário atualizado', async () => {
