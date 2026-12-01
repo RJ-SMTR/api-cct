@@ -158,3 +158,68 @@ describe('PagamentosIndevidosGuardadoresService.listar: ordens duplicadas', () =
     expect(query.mock.calls[3][1]).toEqual([[2550, 10]]);
   });
 });
+
+describe('PagamentosIndevidosGuardadoresService.montarExtrato', () => {
+  const linha = (extra: Record<string, unknown>) => ({
+    detalheAId: 1,
+    data: '2026-10-16',
+    dataPrevista: false,
+    valorLancamento: '100.00',
+    valorRealEfetivado: null,
+    valorDevido: '100.00',
+    statusRemessa: 3,
+    nsa: 10,
+    pagador: 'Prefeitura',
+    ...extra,
+  });
+  const montar = PagamentosIndevidosGuardadoresService.montarExtrato;
+
+  it('pagamento sem abatimento é só um crédito', () => {
+    const r = montar([linha({})] as any, true);
+    expect(r.movimentos).toHaveLength(1);
+    expect(r.movimentos[0]).toMatchObject({ tipo: 'credito', valor: 100, saldoAcumulado: 100 });
+    expect(r.totais).toEqual({ quantidadeCreditos: 1, quantidadeDebitos: 0, totalCreditado: 100, totalDebitado: 0, totalLiquido: 100 });
+  });
+
+  it('abatimento vira crédito pelo devido e débito, e o saldo termina no valor pago', () => {
+    const r = montar([linha({ valorLancamento: '40.00', valorDevido: '100.00' })] as any, true);
+    expect(r.movimentos.map((m) => [m.tipo, m.valor, m.saldoAcumulado])).toEqual([
+      ['credito', 100, 100],
+      ['debito', 60, 40],
+    ]);
+    expect(r.totais).toMatchObject({ totalCreditado: 100, totalDebitado: 60, totalLiquido: 40 });
+  });
+
+  it('usa o valor realmente efetivado quando o banco informou', () => {
+    const r = montar([linha({ valorLancamento: '100.00', valorRealEfetivado: '90.00' })] as any, false);
+    expect(r.movimentos[0].valor).toBe(90);
+  });
+
+  it('sem indevido cadastrado, pagamento menor que o devido não gera débito', () => {
+    const r = montar([linha({ valorLancamento: '40.00', valorDevido: '100.00' })] as any, false);
+    expect(r.movimentos).toHaveLength(1);
+    expect(r.totais.totalDebitado).toBe(0);
+  });
+
+  it('pagamento zerado pelo desconto (status 4) aparece como crédito e débito iguais', () => {
+    const r = montar([linha({ statusRemessa: 4, valorLancamento: '0.00', valorDevido: '50.00' })] as any, true);
+    expect(r.movimentos.map((m) => [m.tipo, m.valor])).toEqual([
+      ['credito', 50],
+      ['debito', 50],
+    ]);
+    expect(r.totais.totalLiquido).toBe(0);
+  });
+
+  it('ignora pagamento não efetivado sem abatimento e soma sem erro de centavos', () => {
+    const r = montar(
+      [
+        linha({ detalheAId: 1, statusRemessa: 4, valorLancamento: '10.00', valorDevido: '10.00' }),
+        linha({ detalheAId: 2, valorLancamento: '0.10', valorDevido: '0.10' }),
+        linha({ detalheAId: 3, valorLancamento: '0.20', valorDevido: '0.20' }),
+      ] as any,
+      true,
+    );
+    expect(r.movimentos).toHaveLength(2);
+    expect(r.totais.totalLiquido).toBe(0.3);
+  });
+});
