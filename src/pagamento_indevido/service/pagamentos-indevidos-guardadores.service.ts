@@ -110,6 +110,54 @@ export function situacaoDoAbatimento(statusRemessa: number | null, valorPago: nu
   return 'aPagar';
 }
 
+/** Um pagamento (Detalhe A) do guardador, como sai da consulta do extrato. */
+export interface LinhaPagamentoGuardador {
+  detalheAId: number;
+  data: string;
+  /** true quando o banco não informou a data de efetivação e `data` é o vencimento. */
+  dataPrevista: boolean;
+  valorLancamento: string | null;
+  valorRealEfetivado: string | null;
+  valorDevido: string | null;
+  statusRemessa: number;
+  nsa: number | null;
+  pagador: string | null;
+}
+
+export interface MovimentoExtratoGuardador {
+  detalheAId: number;
+  data: string;
+  dataPrevista: boolean;
+  tipo: 'credito' | 'debito';
+  descricao: string;
+  /** Sempre positivo; o tipo diz se soma ou subtrai. */
+  valor: number;
+  saldoAcumulado: number;
+  remessaNsa: number | null;
+  pagador: string | null;
+}
+
+export interface TotaisExtratoGuardador {
+  quantidadeCreditos: number;
+  quantidadeDebitos: number;
+  /** O que era devido ao guardador nos pagamentos do período (créditos). */
+  totalCreditado: number;
+  /** O que foi descontado por pagamento indevido. */
+  totalDebitado: number;
+  /** O que de fato foi pago: créditos - débitos. */
+  totalLiquido: number;
+}
+
+export interface ExtratoGuardador {
+  userId: number;
+  dataInicio: string;
+  dataFim: string;
+  /** Situação atual do indevido do guardador (não depende do período). */
+  indevido: { valorIndevido: string; valorDebitado: string; saldoDevedor: string };
+  totais: TotaisExtratoGuardador;
+  movimentos: MovimentoExtratoGuardador[];
+}
+
 const LIMITE_EXPORTACAO = 5000;
 /** Guardadores são os usuários cujo permitCode tem no máximo este tamanho. */
 export const PERMIT_CODE_MAX_GUARDADOR = 4;
@@ -389,6 +437,117 @@ export class PagamentosIndevidosGuardadoresService {
         valorPago: somar('valorPago'),
       },
       itens,
+    };
+  }
+
+  /**
+   * Extrato do guardador: tudo que foi pago a ele no período (pagamentos efetivados) e o que foi debitado por pagamento indevido.
+   * Quando o lançamento saiu menor que o devido (abatimento), o extrato mostra o crédito pelo valor devido e, logo depois, o débito
+   * do abatimento; o saldo acumulado termina no valor que realmente foi pago.
+   */
+  async extrato(userId: number, dataInicio: string, dataFim: string): Promise<ExtratoGuardador> {
+    const [indevido] = await this.dataSource.query(
+      `WITH ${this.cte()}
+       SELECT count(*)::int AS quantidade,
+              COALESCE(sum(indevido), 0)::numeric(18,2)::text AS "valorIndevido",
+              COALESCE(sum(debitado), 0)::numeric(18,2)::text AS "valorDebitado",
+              COALESCE(sum(saldo), 0)::numeric(18,2)::text AS "saldoDevedor"
+         FROM calculado WHERE user_id = $1`,
+      [userId],
+    );
+    const temIndevido = Number(indevido?.quantidade) > 0;
+
+    // O devido soma as ordens do guardador no agrupamento do pagamento ou no PAI dele (pendência), como em `porUsuario`.
+    const linhas: LinhaPagamentoGuardador[] = await this.dataSource.query(
+      `WITH meus AS (
+         SELECT g."ordemPagamentoAgrupadoId" AS agr, a."ordemPagamentoAgrupadoId" AS pai, g."valorRepasseGuardador" AS valor
+           FROM ordem_pagamento_guardador g
+           JOIN ordem_pagamento_agrupado a ON a.id = g."ordemPagamentoAgrupadoId"
+          WHERE g."userId" = $1
+       ),
+       alvo AS (SELECT agr AS id FROM meus UNION SELECT pai FROM meus WHERE pai IS NOT NULL)
+       SELECT da.id AS "detalheAId",
+              to_char(COALESCE(da."dataEfetivacao", da."dataVencimento"), 'YYYY-MM-DD') AS data,
+              da."dataEfetivacao" IS NULL AS "dataPrevista",
+              da."valorLancamento"::numeric(18,2)::text AS "valorLancamento",
+              da."valorRealEfetivado"::numeric(18,2)::text AS "valorRealEfetivado",
+              d.devido::numeric(18,2)::text AS "valorDevido",
+              h."statusRemessa" AS "statusRemessa",
+              ha.nsa AS nsa,
+              p."nomeEmpresa" AS pagador
+         FROM alvo
+         JOIN ordem_pagamento_agrupado_historico h ON h."ordemPagamentoAgrupadoId" = alvo.id
+         JOIN detalhe_a da ON da."ordemPagamentoAgrupadoHistoricoId" = h.id
+         LEFT JOIN header_lote hl ON hl.id = da."headerLoteId"
+         LEFT JOIN header_arquivo ha ON ha.id = hl."headerArquivoId"
+         LEFT JOIN pagador p ON p.id = hl."pagadorId"
+        CROSS JOIN LATERAL (SELECT COALESCE(sum(m.valor), 0) AS devido FROM meus m WHERE m.agr = alvo.id OR m.pai = alvo.id) d
+        WHERE (h."statusRemessa" IN (3, 5) OR (h."statusRemessa" = 4 AND da."valorLancamento" = 0 AND d.devido > 0))
+          AND COALESCE(da."dataEfetivacao", da."dataVencimento") >= $2::date
+          AND COALESCE(da."dataEfetivacao", da."dataVencimento") < $3::date + 1
+        ORDER BY COALESCE(da."dataEfetivacao", da."dataVencimento"), da.id`,
+      [userId, dataInicio, dataFim],
+    );
+
+    return {
+      userId,
+      dataInicio,
+      dataFim,
+      indevido: { valorIndevido: indevido?.valorIndevido ?? '0.00', valorDebitado: indevido?.valorDebitado ?? '0.00', saldoDevedor: indevido?.saldoDevedor ?? '0.00' },
+      ...PagamentosIndevidosGuardadoresService.montarExtrato(linhas, temIndevido),
+    };
+  }
+
+  /** Transforma os pagamentos em créditos e débitos, em ordem cronológica, com o saldo acumulado. Soma em centavos. */
+  static montarExtrato(linhas: LinhaPagamentoGuardador[], temIndevido: boolean): { totais: TotaisExtratoGuardador; movimentos: MovimentoExtratoGuardador[] } {
+    const centavos = (v: string | number | null | undefined) => Math.round(Number(v ?? 0) * 100);
+    const movimentos: MovimentoExtratoGuardador[] = [];
+    let saldo = 0;
+    let creditos = 0;
+    let debitos = 0;
+
+    for (const l of linhas) {
+      const status = Number(l.statusRemessa);
+      const efetivado = status === 3 || status === 5;
+      const real = centavos(l.valorRealEfetivado);
+      const pago = efetivado ? (real > 0 ? real : centavos(l.valorLancamento)) : 0;
+      // Pagamento não efetivado (status 4) só entra quando o desconto zerou o lançamento: o abatimento é o que faltou para o devido.
+      const abatimento = temIndevido ? Math.max(centavos(l.valorDevido) - (efetivado ? pago : centavos(l.valorLancamento)), 0) : 0;
+      if (!efetivado && abatimento === 0) continue;
+
+      const base = { detalheAId: l.detalheAId, data: l.data, dataPrevista: Boolean(l.dataPrevista), remessaNsa: l.nsa ?? null, pagador: l.pagador ?? null };
+      const credito = pago + abatimento;
+      saldo += credito;
+      creditos += credito;
+      movimentos.push({
+        ...base,
+        tipo: 'credito',
+        descricao: status === 5 ? 'Pagamento (pendência paga)' : status === 4 ? 'Pagamento devido' : 'Pagamento',
+        valor: credito / 100,
+        saldoAcumulado: saldo / 100,
+      });
+      if (abatimento > 0) {
+        saldo -= abatimento;
+        debitos += abatimento;
+        movimentos.push({
+          ...base,
+          tipo: 'debito',
+          descricao: efetivado ? 'Desconto por pagamento indevido' : 'Desconto por pagamento indevido (quitou o pagamento)',
+          valor: abatimento / 100,
+          saldoAcumulado: saldo / 100,
+        });
+      }
+    }
+
+    return {
+      totais: {
+        quantidadeCreditos: movimentos.filter((m) => m.tipo === 'credito').length,
+        quantidadeDebitos: movimentos.filter((m) => m.tipo === 'debito').length,
+        totalCreditado: creditos / 100,
+        totalDebitado: debitos / 100,
+        totalLiquido: (creditos - debitos) / 100,
+      },
+      movimentos,
     };
   }
 

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Controller,
   Get,
   HttpCode,
@@ -44,6 +45,29 @@ export class AgentesController {
   ) {
     canProceed(request, Number(userId));
     return this.pagamentosIndevidosGuardadoresService.porUsuario(Number(userId));
+  }
+
+  /**
+   * Extrato do guardador: tudo que foi pago a ele no período (dataInicio..dataFim, yyyy-MM-dd) e o que foi debitado por
+   * pagamento indevido. O agente só enxerga o próprio.
+   */
+  @Get('extrato')
+  @HttpCode(HttpStatus.OK)
+  async getExtrato(
+    @Request() request: IRequest,
+    @Query('userId', new ParseNumberPipe({ min: 1, optional: false })) userId: number,
+    @Query('dataInicio') dataInicio: string,
+    @Query('dataFim') dataFim: string,
+  ) {
+    canProceed(request, Number(userId));
+    const isoDate = /^\d{4}-\d{2}-\d{2}$/;
+    if (!isoDate.test(dataInicio ?? '') || !isoDate.test(dataFim ?? '')) {
+      throw new BadRequestException('dataInicio e dataFim devem estar no formato yyyy-MM-dd');
+    }
+    if (dataInicio > dataFim) {
+      throw new BadRequestException('dataInicio não pode ser maior que dataFim');
+    }
+    return this.pagamentosIndevidosGuardadoresService.extrato(Number(userId), dataInicio, dataFim);
   }
 
   @Get('users')
