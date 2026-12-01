@@ -59,6 +59,15 @@ const AGENT_EXCEPTION_EDITABLE_FIELDS: Array<keyof User> = [
   'bankAccountDigit',
 ];
 
+/** 0 = não administra cadastros; quanto maior, mais alto o perfil. */
+const NIVEL_ADMINISTRATIVO: Partial<Record<RoleEnum, number>> = {
+  [RoleEnum.admin]: 1,
+  [RoleEnum.master]: 2,
+  [RoleEnum.master_ti]: 3,
+};
+
+const nivelAdministrativo = (roleId?: number): number => NIVEL_ADMINISTRATIVO[roleId as RoleEnum] ?? 0;
+
 @Injectable()
 export class UsersService {
   private logger = new CustomLogger(UsersService.name, { timestamp: true });
@@ -118,6 +127,22 @@ export class UsersService {
 
     const requesterId = Number(requestUser?.id);
 
+    // Pela API (há requestUser) cada um edita o próprio cadastro; o de outra pessoa, só um administrador.
+    // Chamadas internas (login, convite, troca de senha) não informam requestUser.
+    if (requestUser) {
+      await this.exigirPermissaoDeEdicao(Number(id), requesterId);
+    }
+
+    // Só o Admin Master TI (7) troca o perfil (role) de alguém, e nunca o próprio. Vale o perfil gravado no
+    // banco, não o do token. Chamadas internas (sem requestUser) não passam por aqui.
+    if (safeDataToUpdate.role !== undefined && Number.isFinite(requesterId) && requesterId > 0) {
+      const [requesterAtual, alvo] = await Promise.all([this.findOne({ id: requesterId }), this.findOne({ id })]);
+      const mudou = Number(safeDataToUpdate.role?.id) !== Number(alvo?.role?.id);
+      if (mudou && (requesterAtual?.role?.id !== RoleEnum.master_ti || requesterId === Number(id))) {
+        throw new HttpException({ error: 'Forbidden', message: 'roleEditForbidden' }, HttpStatus.FORBIDDEN);
+      }
+    }
+
     // Só master (0) e master_ti (7) podem alterar o código de permissão.
     if ('permitCode' in safeDataToUpdate && Number.isFinite(requesterId) && requesterId > 0) {
       const [requesterAtual, alvo] = await Promise.all([this.findOne({ id: requesterId }), this.findOne({ id })]);
@@ -152,6 +177,27 @@ export class UsersService {
     }
 
     return this.usersRepository.update(id, safeDataToUpdate, logContext, requestUser);
+  }
+
+  /**
+   * Edição do cadastro de terceiros: só Admin (1), Admin Master (0) e Admin Master TI (7), e nunca de uma conta
+   * acima da própria. Sem isso, trocar a senha de um administrador daria o acesso dele a quem trocou.
+   * Valem os perfis gravados no banco, não o do token.
+   */
+  private async exigirPermissaoDeEdicao(alvoId: number, solicitanteId: number): Promise<void> {
+    const negar = () => new HttpException({ error: 'Forbidden', message: 'userEditForbidden' }, HttpStatus.FORBIDDEN);
+    // findOne com id indefinido devolveria um usuário qualquer.
+    if (!Number.isInteger(alvoId) || !Number.isInteger(solicitanteId)) {
+      throw negar();
+    }
+    if (alvoId === solicitanteId) {
+      return;
+    }
+    const [solicitante, alvo] = await Promise.all([this.findOne({ id: solicitanteId }), this.findOne({ id: alvoId })]);
+    const nivelSolicitante = nivelAdministrativo(solicitante?.role?.id);
+    if (nivelSolicitante === 0 || nivelSolicitante < nivelAdministrativo(alvo?.role?.id)) {
+      throw negar();
+    }
   }
 
   async findPermitCodeHistory(userId: number) {
