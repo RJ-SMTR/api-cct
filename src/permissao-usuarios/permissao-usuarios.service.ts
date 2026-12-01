@@ -4,7 +4,10 @@ import { Role } from 'src/roles/entities/role.entity';
 import { RoleEnum } from 'src/roles/roles.enum';
 import { User } from 'src/users/entities/user.entity';
 import { CustomLogger } from 'src/utils/custom-logger';
-import { Brackets, Repository } from 'typeorm';
+import { MailHistoryService } from 'src/mail-history/mail-history.service';
+import { StatusEnum } from 'src/statuses/statuses.enum';
+import { Brackets, Not, Repository } from 'typeorm';
+import { EditarCadastroDto } from './dto/editar-cadastro.dto';
 
 export interface FiltroPermissaoUsuarios {
   busca?: string;
@@ -20,6 +23,39 @@ export interface UsuarioPermissao {
   permitCode: string | null;
   email: string | null;
   role: { id: number; name: string } | null;
+}
+
+export interface CadastroUsuario {
+  id: number;
+  nome: string | null;
+  email: string | null;
+  phone: string | null;
+  cpfCnpj: string | null;
+  permitCode: string | null;
+  ativo: boolean;
+  bloqueado: boolean;
+  bankCode: number | null;
+  bankAgency: string | null;
+  bankAccount: string | null;
+  bankAccountDigit: string | null;
+  bankAccountType: string | null;
+  bankDataUpdatedAt: Date | null;
+  role: { id: number; name: string } | null;
+}
+
+export function paraCadastroUsuario(u: User): CadastroUsuario {
+  return {
+    ...paraUsuarioPermissao(u),
+    phone: u.phone || null,
+    ativo: u.status?.id === StatusEnum.active,
+    bloqueado: Boolean(u.bloqueado),
+    bankCode: u.bankCode ?? null,
+    bankAgency: u.bankAgency || null,
+    bankAccount: u.bankAccount || null,
+    bankAccountDigit: u.bankAccountDigit || null,
+    bankAccountType: u.bankAccountType || null,
+    bankDataUpdatedAt: u.bankDataUpdatedAt ?? null,
+  };
 }
 
 const LINHAS_PADRAO = 50;
@@ -49,6 +85,7 @@ export class PermissaoUsuariosService {
   constructor(
     @InjectRepository(User) private readonly usuarios: Repository<User>,
     @InjectRepository(Role) private readonly perfis: Repository<Role>,
+    private readonly convites: MailHistoryService,
   ) {}
 
   /**
@@ -133,5 +170,93 @@ export class PermissaoUsuariosService {
       );
     }
     return paraUsuarioPermissao(Object.assign(usuario, { role: perfil }));
+  }
+
+  /** Cadastro completo do usuário, para a tela de edição. Nunca devolve senha, hash nem token. */
+  async obterCadastro(usuarioId: number, solicitanteId: number): Promise<CadastroUsuario> {
+    await this.exigirAdminMasterTi(solicitanteId);
+    const usuario = await this.usuarios.findOne({ where: { id: usuarioId } });
+    if (!usuario) {
+      throw new HttpException({ error: 'Usuário não encontrado.' }, HttpStatus.NOT_FOUND);
+    }
+    return paraCadastroUsuario(usuario);
+  }
+
+  /**
+   * Edita o cadastro. Só grava o que veio na requisição e só o que mudou. Não troca perfil (use alterarPerfil)
+   * nem senha. Ninguém se desativa ou se bloqueia por aqui, para não perder o próprio acesso.
+   */
+  async editarCadastro(usuarioId: number, dto: EditarCadastroDto, solicitanteId: number): Promise<CadastroUsuario> {
+    await this.exigirAdminMasterTi(solicitanteId);
+    const usuario = await this.usuarios.findOne({ where: { id: usuarioId } });
+    if (!usuario) {
+      throw new HttpException({ error: 'Usuário não encontrado.' }, HttpStatus.NOT_FOUND);
+    }
+    if (usuarioId === solicitanteId && (dto.ativo === false || dto.bloqueado === true)) {
+      throw new HttpException({ error: 'Você não pode desativar nem bloquear o próprio usuário.' }, HttpStatus.UNPROCESSABLE_ENTITY);
+    }
+
+    const atual = paraCadastroUsuario(usuario);
+    const dados: Record<string, unknown> = {};
+    const mudou = (campo: keyof CadastroUsuario, novo: unknown) =>
+      novo !== undefined && (atual[campo] ?? null) !== (novo === '' ? null : novo);
+
+    if (mudou('nome', dto.nome)) dados.fullName = dto.nome;
+    if (mudou('email', dto.email)) dados.email = dto.email;
+    if (mudou('phone', dto.phone)) dados.phone = dto.phone;
+    if (mudou('cpfCnpj', dto.cpfCnpj)) dados.cpfCnpj = dto.cpfCnpj;
+    if (mudou('permitCode', dto.permitCode)) dados.permitCode = dto.permitCode;
+    if (mudou('bloqueado', dto.bloqueado)) dados.bloqueado = dto.bloqueado;
+    if (mudou('ativo', dto.ativo)) dados.status = { id: dto.ativo ? StatusEnum.active : StatusEnum.inactive };
+
+    const camposBanco = ['bankCode', 'bankAgency', 'bankAccount', 'bankAccountDigit', 'bankAccountType'] as const;
+    for (const campo of camposBanco) {
+      if (mudou(campo, dto[campo])) dados[campo] = dto[campo];
+    }
+    if (camposBanco.slice(0, 4).some((campo) => campo in dados)) {
+      // Mesma regra do cadastro feito pelo próprio usuário: guarda o banco anterior e a data da mudança.
+      if (dados.bankCode && usuario.bankCode) dados.previousBankCode = usuario.bankCode;
+      dados.bankDataUpdatedAt = new Date();
+    }
+
+    if (Object.keys(dados).length === 0) {
+      return atual;
+    }
+
+    await this.exigirUnicos(usuarioId, dados);
+    try {
+      // update() grava só os campos enviados; save() tocaria nas relações e nos hooks de senha.
+      await this.usuarios.update({ id: usuarioId }, dados as any);
+    } catch (erro) {
+      if ((erro as { code?: string })?.code === '23505') {
+        throw new HttpException({ error: 'E-mail, CPF/CNPJ ou código já cadastrado em outro usuário.' }, HttpStatus.UNPROCESSABLE_ENTITY);
+      }
+      throw erro;
+    }
+
+    if (typeof dados.email === 'string') {
+      // O convite enviado ao usuário guarda o e-mail: acompanha a mudança, como na edição pelo cadastro.
+      const convite = await this.convites.findRecentByUser({ id: usuarioId } as User);
+      if (convite) await this.convites.update(convite.id, { email: dados.email }, 'editarCadastro()');
+    }
+
+    this.logger.log(
+      `Cadastro do usuário ${usuarioId} alterado pelo usuário ${solicitanteId}. Campos: ${Object.keys(dados).join(', ')}`,
+      'editarCadastro()',
+    );
+    return paraCadastroUsuario((await this.usuarios.findOne({ where: { id: usuarioId } })) as User);
+  }
+
+  /** E-mail, CPF/CNPJ e código não podem repetir em outro usuário. */
+  private async exigirUnicos(usuarioId: number, dados: Record<string, unknown>): Promise<void> {
+    const rotulos: Record<string, string> = { email: 'E-mail', cpfCnpj: 'CPF/CNPJ', permitCode: 'Código' };
+    for (const campo of Object.keys(rotulos)) {
+      const valor = dados[campo];
+      if (typeof valor !== 'string') continue;
+      const repetido = await this.usuarios.findOne({ where: { [campo]: valor, id: Not(usuarioId) }, withDeleted: true });
+      if (repetido) {
+        throw new HttpException({ error: `${rotulos[campo]} já cadastrado em outro usuário.` }, HttpStatus.UNPROCESSABLE_ENTITY);
+      }
+    }
   }
 }
