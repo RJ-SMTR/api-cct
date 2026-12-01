@@ -118,6 +118,16 @@ export class UsersService {
 
     const requesterId = Number(requestUser?.id);
 
+    // Só o Admin Master TI (7) troca o perfil (role) de alguém, e nunca o próprio. Vale o perfil gravado no
+    // banco, não o do token. Chamadas internas (sem requestUser) não passam por aqui.
+    if (safeDataToUpdate.role !== undefined && Number.isFinite(requesterId) && requesterId > 0) {
+      const [requesterAtual, alvo] = await Promise.all([this.findOne({ id: requesterId }), this.findOne({ id })]);
+      const mudou = Number(safeDataToUpdate.role?.id) !== Number(alvo?.role?.id);
+      if (mudou && (requesterAtual?.role?.id !== RoleEnum.master_ti || requesterId === Number(id))) {
+        throw new HttpException({ error: 'Forbidden', message: 'roleEditForbidden' }, HttpStatus.FORBIDDEN);
+      }
+    }
+
     // Só master (0) e master_ti (7) podem alterar o código de permissão.
     if ('permitCode' in safeDataToUpdate && Number.isFinite(requesterId) && requesterId > 0) {
       const [requesterAtual, alvo] = await Promise.all([this.findOne({ id: requesterId }), this.findOne({ id })]);

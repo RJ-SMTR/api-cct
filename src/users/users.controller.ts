@@ -26,7 +26,9 @@ import {
 } from '@nestjs/swagger';
 import { InviteStatusNamesEnum } from 'src/mail-history-statuses/mail-history-status.enum';
 import { Role } from 'src/roles/entities/role.entity';
+import { Roles } from 'src/roles/roles.decorator';
 import { RoleEnum } from 'src/roles/roles.enum';
+import { RolesGuard } from 'src/roles/roles.guard';
 import { FileTypeValidationPipe } from 'src/utils/file-type/pipes/file-type-validation.pipe';
 import { IRequest } from 'src/utils/interfaces/request.interface';
 import { EnumValidationPipe } from 'src/utils/pipes/enum-validation.pipe';
@@ -56,6 +58,9 @@ export class UsersController {
   @SerializeOptions({
     groups: ['admin'],
   })
+  /** Cria usuário já com o perfil informado: só o Admin Master TI. */
+  @Roles(RoleEnum.master_ti)
+  @UseGuards(RolesGuard)
   @Post()
   @HttpCode(HttpStatus.CREATED)
   post(@Body() createProfileDto: CreateUserDto): Promise<User> {
