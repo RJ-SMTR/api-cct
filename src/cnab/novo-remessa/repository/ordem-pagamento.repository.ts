@@ -25,6 +25,10 @@ export interface EvolucaoMensalLinha {
   mes: string;
   pago: number;
   aPagar: number;
+  /** Parte de `pago` que é gratuidade (já incluída em `pago`). */
+  gratuidadePago: number;
+  /** Parte de `aPagar` que é gratuidade (já incluída em `aPagar`). */
+  gratuidadeAPagar: number;
   total: number;
   ordens: number;
 }
@@ -460,10 +464,10 @@ ORDER BY r.data_referencia DESC;`;
                  INTERVAL '1 month')::date AS mes
       ),
       itens AS (
-        SELECT op."dataOrdem" AS data, op.valor AS valor, op."ordemPagamentoAgrupadoId" AS agr
+        SELECT op."dataOrdem" AS data, op.valor AS valor, op."ordemPagamentoAgrupadoId" AS agr, false AS gratuidade
           FROM ordem_pagamento op WHERE op."userId" = $1
         UNION ALL
-        SELECT op."dataOrdem", op."valorGratuidade", op."ordemPagamentoAgrupadoGratuidadeId"
+        SELECT op."dataOrdem", op."valorGratuidade", op."ordemPagamentoAgrupadoGratuidadeId", true
           FROM ordem_pagamento op
          WHERE op."userId" = $1 AND op."ordemPagamentoAgrupadoGratuidadeId" IS NOT NULL AND COALESCE(op."valorGratuidade", 0) > 0
       ),
@@ -478,7 +482,7 @@ ORDER BY r.data_referencia DESC;`;
          ORDER BY h."ordemPagamentoAgrupadoId", h.id DESC
       ),
       classificados AS (
-        SELECT date_trunc('month', i.data)::date AS mes, COALESCE(i.valor, 0) AS valor,
+        SELECT date_trunc('month', i.data)::date AS mes, COALESCE(i.valor, 0) AS valor, i.gratuidade,
                (COALESCE(u.status, 0) IN (3, 5) OR COALESCE(up.status, 0) IN (3, 5)) AS pago
           FROM itens i
           LEFT JOIN agrupados a ON a.id = i.agr
@@ -488,6 +492,8 @@ ORDER BY r.data_referencia DESC;`;
       SELECT TO_CHAR(m.mes, 'YYYY-MM') AS mes,
              COALESCE(ROUND(SUM(c.valor) FILTER (WHERE c.pago), 2), 0)::float AS pago,
              COALESCE(ROUND(SUM(c.valor) FILTER (WHERE NOT c.pago), 2), 0)::float AS "aPagar",
+             COALESCE(ROUND(SUM(c.valor) FILTER (WHERE c.pago AND c.gratuidade), 2), 0)::float AS "gratuidadePago",
+             COALESCE(ROUND(SUM(c.valor) FILTER (WHERE NOT c.pago AND c.gratuidade), 2), 0)::float AS "gratuidadeAPagar",
              COUNT(c.mes)::int AS ordens
         FROM meses m LEFT JOIN classificados c ON c.mes = m.mes
        GROUP BY m.mes ORDER BY m.mes
