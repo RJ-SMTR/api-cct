@@ -152,7 +152,7 @@ export class OrdemPagamentoAgrupadoService {
 
   /** Espelha `getOrdemPagamento`, mas navega pelo agrupamento paralelo de Gratuidade. */
   public async getOrdemPagamentoGratuidade(idOrdemPagamentoAg: number) {
-    return await this.ordemPagamentoRepository.findOne({ ordemPagamentoAgrupadoGratuidade: { id: idOrdemPagamentoAg } })
+    return await this.ordemPagamentoRepository.findOrdemGratuidade(idOrdemPagamentoAg)
   }
 
   public async getOrdemPagamentoGuardador(idOrdemPagamentoAg: number) {

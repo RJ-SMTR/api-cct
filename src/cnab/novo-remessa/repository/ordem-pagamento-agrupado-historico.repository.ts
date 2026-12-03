@@ -46,7 +46,9 @@ export class OrdemPagamentoAgrupadoHistoricoRepository {
                       oph.* from ordem_pagamento_agrupado_historico oph
                       inner join detalhe_a da on da."ordemPagamentoAgrupadoHistoricoId"= oph.id
                       left join ordem_pagamento_agrupado opa on opa."id" = oph."ordemPagamentoAgrupadoId"
-                      left join ordem_pagamento op on op."ordemPagamentoAgrupadoGratuidadeId" = opa.id
+                      left join lateral (select opa.id as id union all
+                                         select f.id from ordem_pagamento_agrupado f where f."ordemPagamentoAgrupadoId" = opa.id) folha on true
+                      inner join ordem_pagamento op on op."ordemPagamentoAgrupadoGratuidadeId" = folha.id
                       left join public.user u on u."id" = op."userId"` +
         ` where da."id" = ${detalheAId}`)
     } else if (pagamentoUnico) {
