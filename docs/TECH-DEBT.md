@@ -38,6 +38,11 @@ Registro único do que foi adiado de propósito, por quê e por quem. Serve para
 | [TD-21](#td-21) | Cursor keyset da rota `v2` sempre envia `valor: null` (DTO sem `cursorValor`) | pago | Rayanne | 2026-11-10 |
 | [TD-22](#td-22) | Consolidado legado de Guardador falhava com Pendência Paga sozinha em dia único | pago | Rayanne | 2026-11-10 |
 | [TD-23](#td-23) | Hook de pre-commit falha de forma intermitente na suíte de escrita da exportação | aberto | Rayanne | 2026-11-10 |
+| [TD-24](#td-24) | Erros de eslint acima da baseline na `main` deixam `npm run validate` vermelho em qualquer branch | aberto | Rayanne | 2026-12-03 |
+| [TD-25](#td-25) | Testes de integração do repositório do Próximo pagamento não rodam no gate | aberto | Rayanne | 2026-12-03 |
+| [TD-26](#td-26) | Agrupamento do guardador usa a data fixa `2026-10-16` | aberto | Rayanne | 2026-12-03 |
+| [TD-27](#td-27) | `getExtrato` interpola o filtro `tipo` da query string no SQL | aberto | Rayanne | 2026-12-03 |
+| [TD-28](#td-28) | Sem extrato das contas pagadoras: número da CETT diverge do enum e o saldo não existe no sistema | aberto | Rayanne | 2026-12-03 |
 
 ## Entradas
 
@@ -270,3 +275,48 @@ Registro único do que foi adiado de propósito, por quê e por quem. Serve para
 - **Atalho aceito:** o commit das regras v2 foi feito com `--no-verify`, com autorização de Rayanne em 2026-11-10.
 - **Impacto/risco:** um defeito real nessa suíte pode ter passado sem ser visto nesse commit; o hook pode voltar a bloquear commits sem relação com a exportação.
 - **Critério de pagamento:** o hook guardar o resultado do jest quando bloquear, a causa da falha ser identificada e corrigida, e o hook passar em commits seguidos sem instabilidade.
+
+## TD-24
+**Erros de eslint acima da baseline na `main` deixam `npm run validate` vermelho em qualquer branch**
+
+- **Status:** aberto
+- **Registrado por:** Rayanne · **Detectado por:** agente · **Data:** 2026-12-03
+- **Contexto:** ao validar a tela "Próximo pagamento" (2026-12-03), `npm run validate` falhou por dois arquivos não tocados pela mudança: `src/permissao-usuarios/permissao-usuarios.service.spec.ts` com 4 erros e `src/users/users.service.perfil.spec.ts` com 2 erros, todos `@typescript-eslint/require-await` (função `async` sem `await`), contra 0 na baseline. Os erros já existem na `origin/main`; vieram com a edição do cadastro na Permissão de Usuários (commit `6b44f1da`). Na branch do Próximo pagamento a baseline não foi atualizada inteira, para não aceitar esses erros.
+- **Impacto/risco:** o gate de CI (`validate.yaml`) falha em todo PR para `main`, `homol` e `hmg`, o que acostuma o time a ignorar o vermelho e pode esconder uma regressão real.
+- **Critério de pagamento:** os 6 erros corrigidos (tirar o `async` ou usar `Promise.resolve` nos mocks) e `npm run validate` verde na `main`.
+
+## TD-25
+**Testes de integração do repositório do Próximo pagamento não rodam no gate**
+
+- **Status:** aberto
+- **Registrado por:** Rayanne · **Detectado por:** agente · **Data:** 2026-12-03
+- **Contexto:** `src/cnab/novo-remessa/repository/proximo-pagamento.repository.integration.spec.ts` (9 testes: soma por grupo, normalização de nomes, gratuidade, data de pagamento das OPAs e remessa enviada) só roda com `PROXIMO_PAGAMENTO_TEST_PORT` apontando para um Postgres local; sem a variável a suíte é pulada, como as outras `*.integration.spec.ts` do projeto. O SQL que calcula quanto cada conta pagadora precisa ter fica sem proteção automática. Comando: `PROXIMO_PAGAMENTO_TEST_PORT=5432 PROXIMO_PAGAMENTO_TEST_PASSWORD=<senha> npx jest proximo-pagamento.repository.integration --runInBand`.
+- **Impacto/risco:** uma mudança no SQL (filtro de ciclo, janela de `dataCaptura`, nomes de consórcio) pode quebrar o valor mostrado sem que o CI perceba.
+- **Critério de pagamento:** o CI rodar os testes de integração com um Postgres de serviço (por exemplo no `docker-e2e.yml`) e falhar quando eles falham.
+
+## TD-26
+**Agrupamento do guardador usa a data fixa `2026-10-16`**
+
+- **Status:** aberto
+- **Registrado por:** Rayanne · **Detectado por:** agente · **Data:** 2026-12-03
+- **Contexto:** em `src/cron-jobs/cron-jobs.service.ts` (linha 1004 na `main` de 2026-12-03), quando o tipo é `GUARDADOR`, o período calculado por `calcularPeriodoPagamento` é substituído por `new Date("2026-10-16")` em `dataInicio`, `dataFim` e `dataPagamento`. Encontrado durante a validação da tela "Próximo pagamento", que deixou a conta Rotativo de fora também por isso.
+- **Impacto/risco:** se o job do guardador rodar, agrupa e paga com a data de 16/10/2026, independentemente do dia; pagamento com data errada ou ordens fora do período certo.
+- **Critério de pagamento:** a data fixa removida (ou substituída por uma regra de ciclo do guardador confirmada com o negócio) e um teste da lógica de período do guardador fora do cron job.
+
+## TD-27
+**`getExtrato` interpola o filtro `tipo` da query string no SQL**
+
+- **Status:** aberto
+- **Registrado por:** Rayanne · **Detectado por:** agente · **Data:** 2026-12-03
+- **Contexto:** `ExtratoHeaderArquivoService.getExtrato` (`src/cnab/service/extrato/extrato-header-arquivo.service.ts`, linha 68 na `main` de 2026-12-03) monta o SQL com template string. A conta é convertida para `PagadorContaEnum` e as datas passam pelo `ParseDatePipe` no `CnabController`, mas o `tipo` (`tipoLancamento`) é texto livre da query string e entra no SQL entre aspas sem escape. A rota aceita os perfis master, lançador financeiro e aprovador financeiro.
+- **Impacto/risco:** injeção de SQL por um usuário autenticado com esses perfis (leitura ou alteração de dados de pagamento).
+- **Critério de pagamento:** a consulta usar parâmetros (`$1`, `$2`...) para conta, datas e `tipo`, com um teste que prove que um `tipo` com aspas não altera o SQL.
+
+## TD-28
+**Sem extrato das contas pagadoras: número da CETT diverge do enum e o saldo não existe no sistema**
+
+- **Status:** aberto
+- **Registrado por:** Rayanne · **Detectado por:** agente · **Data:** 2026-12-03
+- **Contexto:** levantado no banco local restaurado do dump de produção de 23/11/2026. A conta Bilhetagem (`000600071084`) nunca recebeu extrato; o extrato da CETT chega com o número `006000071083`, enquanto `PagadorContaEnum.CETT` é `000600071083` (então `getExtrato` não o encontra), e parou em 01/01/2026; o único extrato recente é da conta `000575278026`, com saldo sempre 0,00. Por isso a tela "Próximo pagamento" saiu sem saldo na v1 (decisão em `CONTEXT.md`, "Próximo pagamento").
+- **Impacto/risco:** não dá para mostrar saldo nem folga das contas pagadoras nem alertar falta de saldo antes do pagamento; consultas de extrato da CETT por enum voltam vazias.
+- **Critério de pagamento:** a Caixa enviar o extrato das contas `000600071084` e `000600071083`, o número da conta no extrato bater com o enum (ou ser normalizado na leitura), e a tela "Próximo pagamento" mostrar o saldo do dia.
