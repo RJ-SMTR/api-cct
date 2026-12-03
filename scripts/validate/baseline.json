@@ -25,6 +25,8 @@
     "src/cnab/novo-remessa/service/dashboard-pagamentos.utils.spec.ts",
     "src/cnab/novo-remessa/service/ordem-pagamento.service.importacao.spec.ts",
     "src/cnab/novo-remessa/service/ordem-pagamento.service.sincronizacao.spec.ts",
+    "src/cnab/novo-remessa/service/proximo-pagamento.service.spec.ts",
+    "src/cnab/novo-remessa/service/proximo-pagamento.utils.spec.ts",
     "src/cnab/novo-remessa/service/remessa.service.debitar-indevido.spec.ts",
     "src/cnab/novo-remessa/service/remessa.service.favorecido.spec.ts",
     "src/cnab/novo-remessa/service/remessa.service.indevido-preparo.spec.ts",

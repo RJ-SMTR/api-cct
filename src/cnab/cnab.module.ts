@@ -111,6 +111,8 @@ import { ExtratoDashboardService } from './service/extrato/extrato-dashboard.ser
 import { DashboardPagamentosController } from './novo-remessa/controller/dashboard-pagamentos.controller';
 import { DashboardPagamentosService } from './novo-remessa/service/dashboard-pagamentos.service';
 import { DashboardPagamentosRepository } from './novo-remessa/repository/dashboard-pagamentos.repository';
+import { ProximoPagamentoService } from './novo-remessa/service/proximo-pagamento.service';
+import { ProximoPagamentoRepository } from './novo-remessa/repository/proximo-pagamento.repository';
 
 @Module({
   imports: [
@@ -155,6 +157,8 @@ import { DashboardPagamentosRepository } from './novo-remessa/repository/dashboa
     PagamentosIndevidosGuardadoresService,
     DashboardPagamentosService,
     DashboardPagamentosRepository,
+    ProximoPagamentoService,
+    ProximoPagamentoRepository,
     ArquivoPublicacaoRepository, //
     ArquivoPublicacaoService,
     BigqueryTransacaoService,
