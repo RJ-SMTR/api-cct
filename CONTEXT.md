@@ -249,6 +249,19 @@ Achados de 2026-11-03, validando "todos os status" em três janelas de data (64,
 - **Pagamento indevido.** Ao surgir nova ordem, o valor primeiro é abatido do saldo em `pagamento_indevido`; só o que sobrar sai dos fundos da Prefeitura; o favorecido vê a mensagem "T1 - Pagamento indevido" (`docs/bilhetagem/pagamentos-indevidos`; a remessa consulta o saldo por nome do favorecido em `PagamentoIndevidoService.findByNome`).
 - **Retorno e extrato** são lidos do SFTP a cada 30 minutos (`*/30 * * * *`). O retorno é casado com o `DetalheA` pelo CPF/CNPJ do `DetalheB` e pelo valor do lançamento, e não por id. Pelos comentários do código, não devem rodar enquanto a remessa é gerada.
 
+### Próximo pagamento (Dashboard de Pagamentos)
+
+Decisões de 2026-12-03 (Rayanne), validadas no banco local restaurado do dump de produção de 23/11/2026. Spec: claude.ai/artifact/51Dbuwk8Gp9saHcQfcJ58Z.
+
+- **O que a tela responde:** quanto cada conta pagadora precisa ter no próximo pagamento, por consórcio/modal. Só **Bilhetagem** (consórcios e modais) e **CETT** (gratuidade dos modais). Rotativo (guardador) e pagamento único ficam fora.
+- **Sem saldo na v1.** O sistema não tem saldo das contas pagadoras: a conta Bilhetagem (`000600071084`) nunca recebeu extrato; o extrato da CETT chega gravado como `006000071083` (o `PagadorContaEnum.CETT` é `000600071083`) e parou em 01/01/2026; o único extrato recente é da conta `000575278026` (Secretaria Municipal de Transportes), com saldo sempre 0,00. Saldo e folga ficam para quando a Caixa enviar o extrato das contas.
+- **O valor vem da soma das ordens do ciclo, não das OPAs.** Na véspera só os modais estão agrupados (cerca de 18% da Bilhetagem): os consórcios são agrupados no dia do pagamento. A soma de `ordem_pagamento.valor` por `dataOrdem` bate com as OPAs do dia seguinte (consórcios de 13 a 16/11: R$ 19.900.653 em ordens × R$ 19.900.654 em OPAs). Para a CETT, soma de `valorGratuidade` dos modais (a gratuidade só é agrupada no dia da remessa); ficou de 0,04% a 0,07% acima do remetido.
+- **O valor da véspera é final.** As ordens vêm da Jaé e só mudam depois se houver erro de processamento lá (confirmado por Rayanne, 2026-12-03).
+- **Data de pagamento vem da OPA.** Usa a data mais frequente em `ordem_pagamento_agrupado.dataPagamento` das OPAs da Bilhetagem das ordens do ciclo; os modais são agrupados ao longo do ciclo, então ela existe desde o primeiro dia. Só sem nenhuma OPA usa a data de `calcularPeriodoPagamento`, como "prevista". Motivo: em feriado elas diferem. O ciclo de 17 a 19/11/2026 seria pago na sexta 20/11 (Consciência Negra) e foi gravado para a segunda 23/11, e a terça 24/11 manteve o próprio ciclo.
+- **Qual pagamento mostrar por padrão:** o primeiro ainda pendente entre o ciclo anterior e o atual. O do ciclo anterior vale se a data de pagamento dele é depois de hoje, ou é hoje e nenhuma OPA dele foi enviada ao banco (`statusRemessa` ≥ 1). Sem isso, em 21 e 22/11/2026 a tela mostraria o pagamento de 24/11 e esconderia o de 23/11. "Hoje" é a data de Brasília.
+- **O remetido pode ser menor que a previsão.** Em 17/11/2026 a remessa da Bilhetagem saiu 1,8% abaixo das OPAs, só em Santa Cruz, Internorte e Transcarioca (abatimentos). Nenhuma pendência de outro ciclo entrou nos pagamentos de 10, 13 e 17/11.
+- **Nunca houve rejeição por saldo insuficiente** (`HF`) em nenhuma conta; as rejeições são `02`, `AL`, `HO`, `AM` e `AR`.
+
 ### Lançamento financeiro
 
 - **Datas padrão:** dia 05 (1ª quinzena) e dia 20 (2ª quinzena) (`docs/lancamento/requisito`).
