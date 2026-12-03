@@ -72,9 +72,10 @@ export class PagamentoModalController {
   @Roles(RoleEnum.master, RoleEnum.admin)
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @ApiBearerAuth()
+  @ApiQuery({ name: 'gratuidade', required: false, type: Boolean })
   @HttpCode(HttpStatus.OK)
-  async limparPreparo() {
-    return this.pagamentoModalService.limparPreparoAtual();
+  async limparPreparo(@Query('gratuidade') gratuidade?: string) {
+    return this.pagamentoModalService.limparPreparoAtual(gratuidade === undefined ? undefined : String(gratuidade) === 'true');
   }
 
   @Post('renovar-nsa')

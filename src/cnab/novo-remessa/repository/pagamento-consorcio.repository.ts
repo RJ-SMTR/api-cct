@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { CustomLogger } from 'src/utils/custom-logger';
 import { formatDateISODate } from 'src/utils/date-utils';
+import { HeaderArquivoStatus, HeaderName } from 'src/cnab/enums/pagamento/header-arquivo-status.enum';
 import { StatusRemessaEnum } from 'src/cnab/enums/novo-remessa/status-remessa.enum';
 import { DetalheAValorLancamentoAuditoria } from 'src/cnab/entity/pagamento/detalhe-a-valor-lancamento-auditoria.entity';
 
@@ -303,6 +304,84 @@ export class PagamentoConsorcioRepository {
 
       await queryRunner.commitTransaction();
       return { gruposRemovidos: opaIds.length, ordensDesvinculadas: ordensDesvinculadas.length };
+    } catch (error) {
+      await queryRunner.rollbackTransaction();
+      throw error;
+    } finally {
+      await queryRunner.release();
+    }
+  }
+
+  /**
+   * Desfaz a gratuidade normal preparada e ainda não enviada, de qualquer dia: só olha o arquivo GRATUIDADE em
+   * "remessaGerado" (o que já foi enviado ao banco nunca é tocado). O vínculo das ordens é
+   * "ordemPagamentoAgrupadoGratuidadeId"; a gratuidade pendente (arquivo próprio, com filhas) fica de fora.
+   */
+  public async limparPreparoGratuidade(consorcios: string[]): Promise<ILimparPreparoResult> {
+    const queryRunner = this.dataSource.createQueryRunner();
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+    try {
+      const registros: { detalheAId: number; opaId: number; headerLoteId: number; headerArquivoId: number }[] = await queryRunner.query(
+        `
+        SELECT DISTINCT
+          da.id AS "detalheAId",
+          opa.id AS "opaId",
+          da."headerLoteId" AS "headerLoteId",
+          ha.id AS "headerArquivoId"
+        FROM header_arquivo ha
+        INNER JOIN header_lote hl ON hl."headerArquivoId" = ha.id
+        INNER JOIN detalhe_a da ON da."headerLoteId" = hl.id
+        INNER JOIN ordem_pagamento_agrupado_historico oph ON oph.id = da."ordemPagamentoAgrupadoHistoricoId"
+        INNER JOIN ordem_pagamento_agrupado opa ON opa.id = oph."ordemPagamentoAgrupadoId" AND opa."ordemPagamentoAgrupadoId" IS NULL
+        INNER JOIN ordem_pagamento op ON op."ordemPagamentoAgrupadoGratuidadeId" = opa.id
+        WHERE ha.status = $1
+          AND ha."remessaName" = $2
+          AND op."nomeConsorcio" = ANY($3)
+          AND NOT EXISTS (SELECT 1 FROM ordem_pagamento_agrupado_historico x
+                           WHERE x."ordemPagamentoAgrupadoId" = opa.id AND x."statusRemessa" NOT IN ($4, $5))
+          AND NOT EXISTS (SELECT 1 FROM ordem_pagamento_agrupado_historico x
+                            INNER JOIN detalhe_a d ON d."ordemPagamentoAgrupadoHistoricoId" = x.id
+                            INNER JOIN header_lote l ON l.id = d."headerLoteId"
+                            INNER JOIN header_arquivo q ON q.id = l."headerArquivoId"
+                           WHERE x."ordemPagamentoAgrupadoId" = opa.id AND q.status <> $1)
+        `,
+        [HeaderArquivoStatus._2_remessaGerado, HeaderName.GRATUIDADE, consorcios, StatusRemessaEnum.Criado, StatusRemessaEnum.PreparadoParaEnvio],
+      );
+
+      if (registros.length === 0) {
+        await queryRunner.commitTransaction();
+        return { gruposRemovidos: 0, ordensDesvinculadas: 0 };
+      }
+
+      const detalheAIds = [...new Set(registros.map((r) => r.detalheAId))];
+      const opaIds = [...new Set(registros.map((r) => r.opaId))];
+
+      await queryRunner.query(`DELETE FROM detalhe_a_valor_lancamento_auditoria WHERE "detalheAId" = ANY($1)`, [detalheAIds]);
+      await queryRunner.query(`DELETE FROM detalhe_b WHERE "detalheAId" = ANY($1)`, [detalheAIds]);
+      await queryRunner.query(`DELETE FROM detalhe_a WHERE id = ANY($1)`, [detalheAIds]);
+
+      // Em UPDATE o TypeORM devolve [linhas, total]; o SELECT por fora devolve só as linhas.
+      const desvinculadas: { id: number }[] = await queryRunner.query(
+        `WITH soltas AS (
+           UPDATE ordem_pagamento SET "ordemPagamentoAgrupadoGratuidadeId" = NULL
+            WHERE "ordemPagamentoAgrupadoGratuidadeId" = ANY($1) RETURNING id)
+         SELECT id FROM soltas`,
+        [opaIds],
+      );
+
+      await queryRunner.query(`DELETE FROM ordem_pagamento_agrupado_historico WHERE "ordemPagamentoAgrupadoId" = ANY($1)`, [opaIds]);
+      await queryRunner.query(`DELETE FROM ordem_pagamento_agrupado WHERE id = ANY($1)`, [opaIds]);
+
+      for (const headerLoteId of [...new Set(registros.map((r) => r.headerLoteId))]) {
+        await queryRunner.query(`DELETE FROM header_lote WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM detalhe_a WHERE "headerLoteId" = $1)`, [headerLoteId]);
+      }
+      for (const headerArquivoId of [...new Set(registros.map((r) => r.headerArquivoId))]) {
+        await queryRunner.query(`DELETE FROM header_arquivo WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM header_lote WHERE "headerArquivoId" = $1)`, [headerArquivoId]);
+      }
+
+      await queryRunner.commitTransaction();
+      return { gruposRemovidos: opaIds.length, ordensDesvinculadas: desvinculadas.length };
     } catch (error) {
       await queryRunner.rollbackTransaction();
       throw error;
