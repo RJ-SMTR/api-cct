@@ -58,3 +58,15 @@ export class DashboardPagamentosDetalheQueryDto extends DashboardPagamentosResum
   @Max(200)
   pageSize?: number;
 }
+
+export class ProximoPagamentoQueryDto {
+  @ApiPropertyOptional({ description: 'Qualquer dia do ciclo desejado (YYYY-MM-DD). Sem ele, mostra o próximo pagamento pendente.', example: '2026-11-19' })
+  @IsOptional()
+  @Matches(DATA_ISO, { message: 'data deve estar no formato YYYY-MM-DD' })
+  data?: string;
+
+  @ApiPropertyOptional({ description: 'Data de hoje do cliente (YYYY-MM-DD), usada sem `data`. Padrão: data de Brasília.', example: '2026-11-21' })
+  @IsOptional()
+  @Matches(DATA_ISO, { message: 'hoje deve estar no formato YYYY-MM-DD' })
+  hoje?: string;
+}

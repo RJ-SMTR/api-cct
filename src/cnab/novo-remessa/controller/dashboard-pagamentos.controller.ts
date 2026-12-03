@@ -4,8 +4,9 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Roles } from 'src/roles/roles.decorator';
 import { RoleEnum } from 'src/roles/roles.enum';
 import { RolesGuard } from 'src/roles/roles.guard';
-import { DashboardPagamentosDetalheQueryDto, DashboardPagamentosResumoQueryDto } from '../dto/dashboard-pagamentos.dto';
+import { DashboardPagamentosDetalheQueryDto, DashboardPagamentosResumoQueryDto, ProximoPagamentoQueryDto } from '../dto/dashboard-pagamentos.dto';
 import { DashboardPagamentosService } from '../service/dashboard-pagamentos.service';
+import { ProximoPagamentoService } from '../service/proximo-pagamento.service';
 
 @ApiTags('DashboardPagamentos')
 @Controller({
@@ -13,7 +14,10 @@ import { DashboardPagamentosService } from '../service/dashboard-pagamentos.serv
   version: '1',
 })
 export class DashboardPagamentosController {
-  constructor(private readonly dashboardPagamentosService: DashboardPagamentosService) {}
+  constructor(
+    private readonly dashboardPagamentosService: DashboardPagamentosService,
+    private readonly proximoPagamentoService: ProximoPagamentoService,
+  ) {}
 
   /** Conta Bilhetagem, Conta Rotativo e Conta CETT: pago, não pago e em aberto por consórcio/modal, com motivos. */
   @Get('resumo')
@@ -43,5 +47,15 @@ export class DashboardPagamentosController {
   @HttpCode(HttpStatus.OK)
   async exportar(@Query() query: DashboardPagamentosDetalheQueryDto) {
     return this.dashboardPagamentosService.exportar(query);
+  }
+
+  /** Quanto as contas Bilhetagem e CETT precisam ter no próximo pagamento pendente (ou no ciclo de `data`), por consórcio/modal. */
+  @Get('proximo-pagamento')
+  @Roles(RoleEnum.master, RoleEnum.admin)
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  async proximoPagamento(@Query() query: ProximoPagamentoQueryDto) {
+    return this.proximoPagamentoService.proximoPagamento({ data: query.data, hoje: query.hoje });
   }
 }
