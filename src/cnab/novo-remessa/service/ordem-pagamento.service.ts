@@ -545,6 +545,14 @@ export class OrdemPagamentoService {
     return dto;
   }
 
+  /** Evolução mês a mês (pago e a pagar) dos últimos `meses` meses, incluindo o mês atual. */
+  async getEvolucaoMensal(userId: number, meses: number) {
+    const quantidade = Math.min(36, Math.max(1, Math.floor(Number(meses)) || 12));
+    const serie = await this.ordemPagamentoRepository.findEvolucaoMensal(userId, quantidade);
+    const soma = (campo: 'pago' | 'aPagar') => Math.round(serie.reduce((t, l) => t + Math.round(l[campo] * 100), 0)) / 100;
+    return { userId, meses: quantidade, totalPago: soma('pago'), totalAPagar: soma('aPagar'), serie };
+  }
+
   async findOrdensPagamentoAgrupadasPorMes(userId: number, yearMonth: Date): Promise<OrdemPagamentoMensalDto> {
     const ordensDoMes = await this.ordemPagamentoRepository.findOrdensPagamentoAgrupadasPorMes(userId, yearMonth);
     const ordemPagamentoMensal = new OrdemPagamentoMensalDto();

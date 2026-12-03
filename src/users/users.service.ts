@@ -50,14 +50,11 @@ const AGENT_PRIVILEGED_EDITOR_EMAILS = new Set([
   'bernardo.marcos64@gmail.com'
 ]);
 
-const AGENT_EXCEPTION_EDITABLE_FIELDS: Array<keyof User> = [
-  'permitCode',
-  'phone',
-  'bankCode',
-  'bankAgency',
-  'bankAccount',
-  'bankAccountDigit',
-];
+/**
+ * Campos do guardador que, editados por outra pessoa, exigem a lista de exceção. Os dados bancários ficam de fora: todo
+ * administrador pode alterá-los (quem não é administrador não edita o cadastro de ninguém além do próprio).
+ */
+const AGENT_EXCEPTION_EDITABLE_FIELDS: Array<keyof User> = ['permitCode', 'phone'];
 
 /** 0 = não administra cadastros; quanto maior, mais alto o perfil. */
 const NIVEL_ADMINISTRATIVO: Partial<Record<RoleEnum, number>> = {

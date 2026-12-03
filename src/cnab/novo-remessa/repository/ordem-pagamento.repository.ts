@@ -20,6 +20,19 @@ import { format, getMonth, getYear, isFriday, isTuesday, max, subDays } from 'da
 import { PagadorDTO } from 'src/cnab/dto/pagamento/pagador.dto';
 import { OrdemSyncAuditoria } from 'src/auditoria/ordem-sync-auditoria';
 
+/** Um mês da evolução do favorecido: o que já foi pago e o que está a pagar (mês da ordem, yyyy-MM). */
+export interface EvolucaoMensalLinha {
+  mes: string;
+  pago: number;
+  aPagar: number;
+  /** Parte de `pago` que é gratuidade (já incluída em `pago`). */
+  gratuidadePago: number;
+  /** Parte de `aPagar` que é gratuidade (já incluída em `aPagar`). */
+  gratuidadeAPagar: number;
+  total: number;
+  ordens: number;
+}
+
 export interface OrdemPagamentoListFilters {
   dataOrdemInicio?: Date;
   dataOrdemFim?: Date;
@@ -434,6 +447,60 @@ ORDER BY r.data_referencia DESC;`;
         return ordemPagamentoPendente;
       });
     }
+  }
+
+  /**
+   * Evolução mês a mês das ordens do favorecido (pelo mês da ordem): quanto já foi pago e quanto ainda está a pagar. Uma ordem é
+   * paga quando o agrupamento dela, ou o PAI dele (pendência reparenteada), tem o último histórico Pago ou Pendência paga (3 ou 5).
+   * Inclui o agrupamento de gratuidade. Meses sem ordem saem zerados, do mais antigo ao mais novo.
+   */
+  public async findEvolucaoMensal(userId: number, meses: number): Promise<EvolucaoMensalLinha[]> {
+    const linhas = await this.ordemPagamentoRepository.query(
+      `
+      WITH meses AS (
+        SELECT generate_series(
+                 date_trunc('month', CURRENT_DATE) - (($2::int - 1) * INTERVAL '1 month'),
+                 date_trunc('month', CURRENT_DATE),
+                 INTERVAL '1 month')::date AS mes
+      ),
+      itens AS (
+        SELECT op."dataOrdem" AS data, op.valor AS valor, op."ordemPagamentoAgrupadoId" AS agr, false AS gratuidade
+          FROM ordem_pagamento op WHERE op."userId" = $1
+        UNION ALL
+        SELECT op."dataOrdem", op."valorGratuidade", op."ordemPagamentoAgrupadoGratuidadeId", true
+          FROM ordem_pagamento op
+         WHERE op."userId" = $1 AND op."ordemPagamentoAgrupadoGratuidadeId" IS NOT NULL AND COALESCE(op."valorGratuidade", 0) > 0
+      ),
+      agrupados AS (
+        SELECT DISTINCT a.id AS id, a."ordemPagamentoAgrupadoId" AS pai FROM ordem_pagamento_agrupado a
+         WHERE a.id IN (SELECT agr FROM itens WHERE agr IS NOT NULL)
+      ),
+      ultimo AS (
+        SELECT DISTINCT ON (h."ordemPagamentoAgrupadoId") h."ordemPagamentoAgrupadoId" AS id, h."statusRemessa" AS status
+          FROM ordem_pagamento_agrupado_historico h
+         WHERE h."ordemPagamentoAgrupadoId" IN (SELECT id FROM agrupados UNION SELECT pai FROM agrupados WHERE pai IS NOT NULL)
+         ORDER BY h."ordemPagamentoAgrupadoId", h.id DESC
+      ),
+      classificados AS (
+        SELECT date_trunc('month', i.data)::date AS mes, COALESCE(i.valor, 0) AS valor, i.gratuidade,
+               (COALESCE(u.status, 0) IN (3, 5) OR COALESCE(up.status, 0) IN (3, 5)) AS pago
+          FROM itens i
+          LEFT JOIN agrupados a ON a.id = i.agr
+          LEFT JOIN ultimo u ON u.id = i.agr
+          LEFT JOIN ultimo up ON up.id = a.pai
+      )
+      SELECT TO_CHAR(m.mes, 'YYYY-MM') AS mes,
+             COALESCE(ROUND(SUM(c.valor) FILTER (WHERE c.pago), 2), 0)::float AS pago,
+             COALESCE(ROUND(SUM(c.valor) FILTER (WHERE NOT c.pago), 2), 0)::float AS "aPagar",
+             COALESCE(ROUND(SUM(c.valor) FILTER (WHERE c.pago AND c.gratuidade), 2), 0)::float AS "gratuidadePago",
+             COALESCE(ROUND(SUM(c.valor) FILTER (WHERE NOT c.pago AND c.gratuidade), 2), 0)::float AS "gratuidadeAPagar",
+             COUNT(c.mes)::int AS ordens
+        FROM meses m LEFT JOIN classificados c ON c.mes = m.mes
+       GROUP BY m.mes ORDER BY m.mes
+      `,
+      [userId, meses],
+    );
+    return linhas.map((l: any) => ({ ...l, total: Math.round((Number(l.pago) + Number(l.aPagar)) * 100) / 100 }));
   }
 
   /**

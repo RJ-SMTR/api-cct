@@ -63,6 +63,18 @@ describe('UsersService.update: edição de cadastro de terceiros', () => {
     expect(repositorio.update).toHaveBeenCalled();
   });
 
+  it.each([
+    ['um Admin', 3],
+    ['um Admin Master', 2],
+  ])('deixa %s fora da lista de exceção alterar os dados bancários do guardador', async (_caso, solicitante) => {
+    const bancarios = { bankCode: 104, bankAgency: '1234', bankAccount: '55555', bankAccountDigit: '1' };
+    await service.update(6, { ...bancarios, phone: '21999999999' }, 'teste', { id: solicitante });
+    const gravado = repositorio.update.mock.calls[0][1];
+    expect(gravado).toMatchObject(bancarios);
+    // telefone e código de permissão do guardador continuam só com a lista de exceção
+    expect(gravado).not.toHaveProperty('phone');
+  });
+
   it('não interfere nas chamadas internas, sem usuário solicitante', async () => {
     await editar(1, undefined);
     expect(repositorio.update).toHaveBeenCalled();

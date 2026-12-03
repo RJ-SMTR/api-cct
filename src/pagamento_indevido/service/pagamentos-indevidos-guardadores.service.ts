@@ -398,6 +398,53 @@ export class PagamentosIndevidosGuardadoresService {
     };
   }
 
+  /**
+   * Evolução mês a mês das ordens do guardador (pelo mês da ordem): o que já foi pago e o que está a pagar. Uma ordem é paga quando
+   * o agrupamento dela, ou o PAI dele (pendência), tem o último histórico Pago ou Pendência paga (3 ou 5). Mesmas regras da evolução
+   * do permissionário. Meses sem ordem saem zerados, do mais antigo ao mais novo.
+   */
+  async evolucaoMensal(userId: number, meses: number) {
+    const quantidade = Math.min(36, Math.max(1, Math.floor(Number(meses)) || 12));
+    const linhas: Array<{ mes: string; pago: number; aPagar: number; ordens: number }> = await this.dataSource.query(
+      `WITH meses AS (
+         SELECT generate_series(date_trunc('month', CURRENT_DATE) - (($2::int - 1) * INTERVAL '1 month'),
+                                date_trunc('month', CURRENT_DATE), INTERVAL '1 month')::date AS mes
+       ),
+       itens AS (
+         SELECT g."dataOrdem" AS data, g."valorRepasseGuardador" AS valor, g."ordemPagamentoAgrupadoId" AS agr
+           FROM ordem_pagamento_guardador g WHERE g."userId" = $1
+       ),
+       agrupados AS (
+         SELECT a.id AS id, a."ordemPagamentoAgrupadoId" AS pai FROM ordem_pagamento_agrupado a
+          WHERE a.id IN (SELECT agr FROM itens WHERE agr IS NOT NULL)
+       ),
+       ultimo AS (
+         SELECT DISTINCT ON (h."ordemPagamentoAgrupadoId") h."ordemPagamentoAgrupadoId" AS id, h."statusRemessa" AS status
+           FROM ordem_pagamento_agrupado_historico h
+          WHERE h."ordemPagamentoAgrupadoId" IN (SELECT id FROM agrupados UNION SELECT pai FROM agrupados WHERE pai IS NOT NULL)
+          ORDER BY h."ordemPagamentoAgrupadoId", h.id DESC
+       ),
+       classificados AS (
+         SELECT date_trunc('month', i.data)::date AS mes, COALESCE(i.valor, 0) AS valor,
+                (COALESCE(u.status, 0) IN (3, 5) OR COALESCE(up.status, 0) IN (3, 5)) AS pago
+           FROM itens i
+           LEFT JOIN agrupados a ON a.id = i.agr
+           LEFT JOIN ultimo u ON u.id = i.agr
+           LEFT JOIN ultimo up ON up.id = a.pai
+       )
+       SELECT to_char(m.mes, 'YYYY-MM') AS mes,
+              COALESCE(ROUND(SUM(c.valor) FILTER (WHERE c.pago), 2), 0)::float AS pago,
+              COALESCE(ROUND(SUM(c.valor) FILTER (WHERE NOT c.pago), 2), 0)::float AS "aPagar",
+              COUNT(c.mes)::int AS ordens
+         FROM meses m LEFT JOIN classificados c ON c.mes = m.mes
+        GROUP BY m.mes ORDER BY m.mes`,
+      [userId, quantidade],
+    );
+    const serie = linhas.map((l) => ({ ...l, total: Math.round((Number(l.pago) + Number(l.aPagar)) * 100) / 100 }));
+    const soma = (campo: 'pago' | 'aPagar') => serie.reduce((t, l) => t + Math.round(l[campo] * 100), 0) / 100;
+    return { userId, meses: quantidade, totalPago: soma('pago'), totalAPagar: soma('aPagar'), serie };
+  }
+
   /** Transforma os pagamentos em créditos e débitos, em ordem cronológica, com o saldo acumulado. Soma em centavos. */
   static montarExtrato(linhas: LinhaPagamentoGuardador[], temIndevido: boolean): { totais: TotaisExtratoGuardador; movimentos: MovimentoExtratoGuardador[] } {
     const centavos = (v: string | number | null | undefined) => Math.round(Number(v ?? 0) * 100);

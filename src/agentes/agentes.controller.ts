@@ -70,6 +70,18 @@ export class AgentesController {
     return this.pagamentosIndevidosGuardadoresService.extrato(Number(userId), dataInicio, dataFim);
   }
 
+  /** Evolução mês a mês do guardador: pago e a pagar. O agente só enxerga a própria. */
+  @Get('evolucao-mensal')
+  @HttpCode(HttpStatus.OK)
+  async getEvolucaoMensal(
+    @Request() request: IRequest,
+    @Query('userId', new ParseNumberPipe({ min: 1, optional: false })) userId: number,
+    @Query('meses') meses?: string,
+  ) {
+    canProceed(request, Number(userId));
+    return this.pagamentosIndevidosGuardadoresService.evolucaoMensal(Number(userId), Number(meses));
+  }
+
   @Get('users')
   @HttpCode(HttpStatus.OK)
   async getAgentUsers() {
