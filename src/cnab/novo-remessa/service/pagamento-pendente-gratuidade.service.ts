@@ -21,6 +21,8 @@ import { RemessaService } from './remessa.service';
 export class PagamentoPendenteGratuidadeService {
   private logger = new CustomLogger(PagamentoPendenteGratuidadeService.name, { timestamp: true });
   private emExecucao = false;
+  private preparando = false;
+  private erroPreparacao: string | null = null;
 
   constructor(
     private repository: PagamentoPendenteGratuidadeRepository,
@@ -30,6 +32,33 @@ export class PagamentoPendenteGratuidadeService {
     private detalheARepository: DetalheARepository,
     private auditoriaRepository: PagamentoConsorcioRepository,
   ) {}
+
+  /**
+   * Dispara o preparo em segundo plano: um período grande leva minutos, mais do que a requisição aguenta. A tela
+   * acompanha por `getStatusPreparacao`.
+   */
+  iniciarPreparacao(dataInicio: Date, dataFim: Date): void {
+    if (!(dataInicio <= dataFim)) {
+      throw new HttpException({ error: 'Informe um período válido.' }, HttpStatus.BAD_REQUEST);
+    }
+    if (this.preparando || this.emExecucao) {
+      throw new HttpException({ error: 'Já existe uma operação de gratuidade pendente em andamento. Aguarde terminar.' }, HttpStatus.CONFLICT);
+    }
+    this.preparando = true;
+    this.erroPreparacao = null;
+    this.prepararPagamentos(dataInicio, dataFim)
+      .catch((error) => {
+        this.erroPreparacao = error?.response?.error ?? error?.message ?? 'Erro desconhecido ao preparar a gratuidade pendente.';
+        this.logger.error(`Erro ao preparar gratuidade pendente: ${this.erroPreparacao}`, error?.stack);
+      })
+      .finally(() => {
+        this.preparando = false;
+      });
+  }
+
+  getStatusPreparacao(): { preparando: boolean; erro: string | null } {
+    return { preparando: this.preparando, erro: this.erroPreparacao };
+  }
 
   /** Agrupa a gratuidade pendente do período e prepara o remessa, sem gerar o TXT nem enviar. */
   async prepararPagamentos(dataInicio: Date, dataFim: Date): Promise<IPagamentoPendentePreparado[]> {
@@ -110,6 +139,9 @@ export class PagamentoPendenteGratuidadeService {
 
   /** Texto do CNAB do que está preparado (não envia nada ao banco). */
   async gerarRemessa(): Promise<ICnabInfo[]> {
+    if (this.preparando) {
+      throw new HttpException({ error: 'A preparação ainda está em andamento. Aguarde terminar.' }, HttpStatus.CONFLICT);
+    }
     const aberta = await this.repository.consultarRemessaAberta();
     if (aberta.pendentes === 0) {
       throw new HttpException({ error: 'Não há gratuidade pendente preparada.' }, HttpStatus.BAD_REQUEST);
