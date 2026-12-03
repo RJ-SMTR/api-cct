@@ -4,6 +4,7 @@ import { formatDateISODate } from 'src/utils/date-utils';
 import { StatusRemessaEnum } from 'src/cnab/enums/novo-remessa/status-remessa.enum';
 import { PagadorContaEnum } from 'src/cnab/enums/pagamento/pagador.enum';
 import { IDetalhamentoPorDia, ILimparPreparoResult } from './pagamento-consorcio.repository';
+import { semPagamentoEnviado } from './sem-pagamento-enviado.sql';
 
 export type TipoPendente = 'permissionarios' | 'guardadores';
 
@@ -135,7 +136,8 @@ export class PagamentoPendenteRepository {
         `WITH ${this.ctePais(tipo)}
          SELECT p.opa_id, p.filhas FROM pais p
           WHERE NOT EXISTS (SELECT 1 FROM ordem_pagamento_agrupado_historico h
-                             WHERE h."ordemPagamentoAgrupadoId" = p.opa_id AND h."statusRemessa" NOT IN ($3, $4))`,
+                             WHERE h."ordemPagamentoAgrupadoId" = p.opa_id AND h."statusRemessa" NOT IN ($3, $4))
+            AND ${semPagamentoEnviado('p.opa_id')}`,
         [dtPagamento, MODAIS_PENDENTES, StatusRemessaEnum.Criado, StatusRemessaEnum.PreparadoParaEnvio],
       );
       if (pais.length === 0) {

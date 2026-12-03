@@ -10,6 +10,7 @@ import {
   ILimparPreparoResult,
   IListarPreparadosParams,
 } from './pagamento-consorcio.repository';
+import { semPagamentoEnviado } from './sem-pagamento-enviado.sql';
 
 export interface IPagamentoGuardadorPreparado {
   detalheAId: number;
@@ -164,6 +165,7 @@ export class PagamentoGuardadorRepository {
         INNER JOIN ordem_pagamento_guardador op ON op."ordemPagamentoAgrupadoId" = opa.id
         WHERE opa."dataPagamento" = $1
           AND oph."statusRemessa" = $2
+          AND ${semPagamentoEnviado('opa.id')}
         `,
         [dtPagamentoStr, StatusRemessaEnum.PreparadoParaEnvio],
       );
