@@ -14,8 +14,8 @@ import { IPagamentoPendentePreparado, MODAIS_PENDENTES } from '../repository/pag
 import { RemessaService } from './remessa.service';
 
 /**
- * Pendências de gratuidade dos permissionários (STPC/STPL/TEC), pagas pelo pagador CETT com o cabeçalho GRATUIDADE,
- * o mesmo da gratuidade normal; por isso nada é feito enquanto houver outra remessa de gratuidade preparada.
+ * Pendências de gratuidade dos permissionários (STPC/STPL/TEC), pagas pelo pagador CETT em um arquivo próprio
+ * (GRATUIDADE_PENDENTE), separado da gratuidade normal.
  */
 @Injectable()
 export class PagamentoPendenteGratuidadeService {
@@ -40,7 +40,7 @@ export class PagamentoPendenteGratuidadeService {
       const aberta = await this.repository.consultarRemessaAberta();
       if (aberta.arquivos > 0) {
         throw new HttpException(
-          { error: 'Já existe uma remessa de gratuidade preparada e não enviada. Envie ou limpe o preparo dela antes.' },
+          { error: 'Já existe uma remessa de gratuidade pendente preparada e não enviada. Envie ou limpe o preparo dela antes.' },
           HttpStatus.CONFLICT,
         );
       }
@@ -65,7 +65,7 @@ export class PagamentoPendenteGratuidadeService {
         false,
         undefined,
         true,
-        HeaderName.GRATUIDADE,
+        HeaderName.GRATUIDADE_PENDENTE,
       );
       return this.repository.listarPreparados();
     });
@@ -101,7 +101,7 @@ export class PagamentoPendenteGratuidadeService {
     return this.exclusivo(async () => {
       const aberta = await this.repository.consultarRemessaAberta();
       if (aberta.outros > 0) {
-        throw new HttpException({ error: 'A remessa de gratuidade aberta tem pagamentos que não são pendências. Nada foi apagado.' }, HttpStatus.CONFLICT);
+        throw new HttpException({ error: 'A remessa de gratuidade pendente tem pagamentos que não são pendências. Nada foi apagado.' }, HttpStatus.CONFLICT);
       }
       const pagador = (await this.pagadorService.getAllPagador()).cett;
       return this.repository.limparPreparo(formatDateISODate(getInicioDoDiaBrasilia()), pagador.id);
@@ -120,7 +120,7 @@ export class PagamentoPendenteGratuidadeService {
         HttpStatus.CONFLICT,
       );
     }
-    return this.remessaService.gerarCnabText(HeaderName.GRATUIDADE, false, false, MODAIS_PENDENTES, true);
+    return this.remessaService.gerarCnabText(HeaderName.GRATUIDADE_PENDENTE, false, false, MODAIS_PENDENTES, true);
   }
 
   /** Regenera o CNAB no servidor e envia ao SFTP do banco. Exige a senha do usuário logado: não se desfaz. */
@@ -132,7 +132,7 @@ export class PagamentoPendenteGratuidadeService {
         throw new HttpException({ error: 'Nenhuma remessa gerada para enviar.' }, HttpStatus.BAD_REQUEST);
       }
       this.logger.log(`Gratuidade pendente: usuário ${requestUserId} enviando ${listCnab.length} arquivo(s) ao SFTP do banco`);
-      await this.remessaService.enviarRemessa(listCnab, HeaderName.GRATUIDADE);
+      await this.remessaService.enviarRemessa(listCnab, HeaderName.GRATUIDADE_PENDENTE);
       if (listCnab.some((c) => !c.name)) {
         throw new HttpException({ error: 'O arquivo não foi enviado ao banco (falha no SFTP). O preparo continua disponível.' }, HttpStatus.BAD_GATEWAY);
       }

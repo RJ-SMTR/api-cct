@@ -29,7 +29,7 @@ describe('PagamentoPendenteGratuidadeService', () => {
     const args = remessa.prepararRemessa.mock.calls[0];
     expect(args[3]).toEqual(['STPC', 'STPL', 'TEC']);
     expect(args[7]).toBe(true);
-    expect(args[8]).toBe(HeaderName.GRATUIDADE);
+    expect(args[8]).toBe(HeaderName.GRATUIDADE_PENDENTE);
   });
 
   it('não prepara com outra remessa de gratuidade aberta', async () => {

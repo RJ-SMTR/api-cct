@@ -174,17 +174,22 @@ export class OrdemPagamentoAgrupadoRepository {
   }
 
   /** Agrupados de gratuidade ainda não preparados (vínculo em ordem_pagamento."ordemPagamentoAgrupadoGratuidadeId"). */
-  public async findAllGratuidade(dataInicio: Date, dataFim: Date, nomeConsorcio?: string[], dataPagamento?: Date): Promise<OrdemPagamentoAgrupado[]> {
+  public async findAllGratuidade(dataInicio: Date, dataFim: Date, nomeConsorcio?: string[], dataPagamento?: Date, pendentes = false): Promise<OrdemPagamentoAgrupado[]> {
     if (!(dataInicio !== undefined && dataFim !== undefined && dataFim >= dataInicio)) {
       return [];
     }
     const dataIniForm = formatDateISODate(dataInicio)
     const dataFimForm = formatDateISODate(dataFim)
 
-    // Na gratuidade pendente as ordens ficam nas "filhas" e o pagamento sai pelo "pai"; a filha nunca é paga sozinha.
+    // Normal e pendente nunca se misturam. Normal: a ordem está no próprio agrupado, que não tem pai. Pendente: a ordem
+    // está na "filha" e o pagamento sai pelo "pai". Uma filha nunca é paga sozinha.
+    const vinculo = pendentes
+      ? `inner join ordem_pagamento_agrupado folha on folha.id = op."ordemPagamentoAgrupadoGratuidadeId"
+                  inner join ordem_pagamento_agrupado opa on opa.id = folha."ordemPagamentoAgrupadoId"`
+      : `inner join ordem_pagamento_agrupado opa on opa.id = op."ordemPagamentoAgrupadoGratuidadeId" and opa."ordemPagamentoAgrupadoId" is null`;
+
     let query = ` select distinct opa.* from ordem_pagamento op
-                  inner join ordem_pagamento_agrupado folha on folha.id = op."ordemPagamentoAgrupadoGratuidadeId"
-                  inner join ordem_pagamento_agrupado opa on opa.id = COALESCE(folha."ordemPagamentoAgrupadoId", folha.id)
+                  ${vinculo}
                   inner join ordem_pagamento_agrupado_historico oph on opa.id = oph."ordemPagamentoAgrupadoId"
                   where oph."statusRemessa"= 0
                   and date_trunc('day',op."dataCaptura") between '${dataIniForm}' and '${dataFimForm}' `;

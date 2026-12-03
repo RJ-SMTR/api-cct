@@ -24,7 +24,7 @@ const detalhesEmAberto = `
   detalhe_a da
   JOIN header_lote hl ON hl.id = da."headerLoteId"
   JOIN header_arquivo ha ON ha.id = hl."headerArquivoId"
-   AND ha.status = '${HeaderArquivoStatus._2_remessaGerado}' AND ha."remessaName" = '${HeaderName.GRATUIDADE}'`;
+   AND ha.status = '${HeaderArquivoStatus._2_remessaGerado}' AND ha."remessaName" = '${HeaderName.GRATUIDADE_PENDENTE}'`;
 
 /** Só o agrupamento pendente tem filhas com ordens de gratuidade; o agrupamento normal nunca tem filhas. */
 const ehPaiPendente = (pai: string) => `
@@ -154,7 +154,7 @@ export class PagamentoPendenteGratuidadeRepository {
     const pai = `(SELECT h."ordemPagamentoAgrupadoId" FROM ordem_pagamento_agrupado_historico h WHERE h.id = da."ordemPagamentoAgrupadoHistoricoId")`;
     const [linha] = await this.dataSource.query(
       `SELECT (SELECT count(*) FROM header_arquivo
-                WHERE status = '${HeaderArquivoStatus._2_remessaGerado}' AND "remessaName" = '${HeaderName.GRATUIDADE}')::int AS arquivos,
+                WHERE status = '${HeaderArquivoStatus._2_remessaGerado}' AND "remessaName" = '${HeaderName.GRATUIDADE_PENDENTE}')::int AS arquivos,
               count(da.id) FILTER (WHERE ${ehPaiPendente(pai)})::int AS pendentes,
               count(da.id) FILTER (WHERE NOT ${ehPaiPendente(pai)})::int AS outros
          FROM ${detalhesEmAberto}`,
