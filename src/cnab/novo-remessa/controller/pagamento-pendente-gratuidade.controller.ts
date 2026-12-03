@@ -23,8 +23,15 @@ export class PagamentoPendenteGratuidadeController {
 
   @Post('preparar')
   @HttpCode(HttpStatus.OK)
-  async preparar(@Body() dto: PagamentoConsorcioPrepararDto) {
-    return this.service.prepararPagamentos(parseInicioDoDia(dto.dataInicio.slice(0, 10)), parseFimDoDia(dto.dataFim.slice(0, 10)));
+  preparar(@Body() dto: PagamentoConsorcioPrepararDto) {
+    this.service.iniciarPreparacao(parseInicioDoDia(dto.dataInicio.slice(0, 10)), parseFimDoDia(dto.dataFim.slice(0, 10)));
+    return { iniciado: true };
+  }
+
+  @Get('preparar/status')
+  @HttpCode(HttpStatus.OK)
+  statusPreparacao() {
+    return this.service.getStatusPreparacao();
   }
 
   @Get('preparados')

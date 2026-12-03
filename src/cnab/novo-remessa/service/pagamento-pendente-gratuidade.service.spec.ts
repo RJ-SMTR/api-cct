@@ -60,4 +60,25 @@ describe('PagamentoPendenteGratuidadeService', () => {
     await service.atualizarValorBi(5, 12.345, 'segredo-de-teste', 1);
     expect(detalheA.save).toHaveBeenCalledWith({ id: 5, valorLancamento: 12.35 });
   });
+
+  const aguardar = () => new Promise((resolve) => setImmediate(resolve));
+
+  it('prepara em segundo plano e informa o andamento', async () => {
+    const { service, remessa } = montar();
+    service.iniciarPreparacao(INICIO, FIM);
+    expect(service.getStatusPreparacao()).toEqual({ preparando: true, erro: null });
+    expect(() => service.iniciarPreparacao(INICIO, FIM)).toThrow();
+    await expect(service.gerarRemessa()).rejects.toMatchObject({ status: 409 });
+    for (let i = 0; i < 10; i++) await aguardar();
+    expect(remessa.prepararRemessa).toHaveBeenCalledTimes(1);
+    expect(service.getStatusPreparacao()).toEqual({ preparando: false, erro: null });
+  });
+
+  it('guarda o erro do preparo para a tela mostrar', async () => {
+    const { service, repository } = montar();
+    repository.agrupar.mockRejectedValue(new Error('falha no banco'));
+    service.iniciarPreparacao(INICIO, FIM);
+    for (let i = 0; i < 10; i++) await aguardar();
+    expect(service.getStatusPreparacao()).toEqual({ preparando: false, erro: 'falha no banco' });
+  });
 });

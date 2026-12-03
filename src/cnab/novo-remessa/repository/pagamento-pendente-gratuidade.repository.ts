@@ -32,12 +32,6 @@ const ehPaiPendente = (pai: string) => `
             JOIN ordem_pagamento o ON o."ordemPagamentoAgrupadoGratuidadeId" = f.id
            WHERE f."ordemPagamentoAgrupadoId" = ${pai})`;
 
-interface IPendencia {
-  userId: number;
-  agrupadoId: number | null;
-  valor: number;
-}
-
 /**
  * Gratuidade pendente (pagador CETT). Entram, no período (data de captura), as ordens com `valorGratuidade` que nunca
  * foram agrupadas e os agrupados de gratuidade rejeitados (ou agrupados em outro dia e nunca preparados). Cada
@@ -48,106 +42,111 @@ interface IPendencia {
 export class PagamentoPendenteGratuidadeRepository {
   constructor(private readonly dataSource: DataSource) {}
 
-  /** Em uma única transação. Datas 'YYYY-MM-DD'. */
+  /**
+   * Em uma única transação e em poucas consultas (um período grande tem milhares de favorecidos; consultar um a um
+   * estoura o tempo). Datas 'YYYY-MM-DD'.
+   */
   async agrupar(dataInicio: string, dataFim: string, dataPagamento: string, pagadorId: number): Promise<IAgruparGratuidadePendenteResult> {
     return this.transacao(async (qr) => {
       // Agrupados antigos: um por linha, valendo o valor inteiro (não dá para pagar um agrupado pela metade).
-      const antigos: IPendencia[] = await qr.query(
-        `WITH no_periodo AS (
+      await qr.query(
+        `CREATE TEMP TABLE tmp_grat_antigos ON COMMIT DROP AS
+         WITH no_periodo AS (
            SELECT op."ordemPagamentoAgrupadoGratuidadeId" AS id, min(op."userId") AS user_id
              FROM ordem_pagamento op
             WHERE op."ordemPagamentoAgrupadoGratuidadeId" IS NOT NULL
               AND op."nomeConsorcio" = ANY($3)
-              AND date_trunc('day', op."dataCaptura") BETWEEN $1::date AND $2::date
+              AND op."dataCaptura" >= $1::date AND op."dataCaptura" < $2::date + 1
             GROUP BY 1)
-         SELECT n.user_id::int AS "userId", a.id::int AS "agrupadoId", a."valorTotal"::float AS valor
+         SELECT n.user_id, f.id AS agrupado_id, f."valorTotal" AS valor
            FROM no_periodo n
-           JOIN ordem_pagamento_agrupado f ON f.id = n.id
+           JOIN ordem_pagamento_agrupado f ON f.id = n.id AND f."pagadorId" = $4
            -- se a ordem já está em uma pendência anterior, vale a situação do pai dela
            JOIN ordem_pagamento_agrupado topo ON topo.id = COALESCE(f."ordemPagamentoAgrupadoId", f.id)
-           JOIN ordem_pagamento_agrupado a ON a.id = f.id AND a."pagadorId" = $4
-           JOIN LATERAL (SELECT h.id, h."statusRemessa" FROM ordem_pagamento_agrupado_historico h
+           JOIN LATERAL (SELECT h."statusRemessa" FROM ordem_pagamento_agrupado_historico h
                           WHERE h."ordemPagamentoAgrupadoId" = topo.id ORDER BY h."dataReferencia" DESC, h.id DESC LIMIT 1) u ON TRUE
           WHERE n.user_id IS NOT NULL
             AND (u."statusRemessa" = $5
                  OR (u."statusRemessa" = $6 AND topo."dataPagamento"::date < $7::date
-                     AND NOT EXISTS (SELECT 1 FROM detalhe_a d JOIN ordem_pagamento_agrupado_historico x ON x.id = d."ordemPagamentoAgrupadoHistoricoId"
+                     AND NOT EXISTS (SELECT 1 FROM ordem_pagamento_agrupado_historico x
+                                       JOIN detalhe_a d ON d."ordemPagamentoAgrupadoHistoricoId" = x.id
                                       WHERE x."ordemPagamentoAgrupadoId" = topo.id)))`,
         [dataInicio, dataFim, MODAIS_PENDENTES, pagadorId, StatusRemessaEnum.NaoEfetivado, StatusRemessaEnum.Criado, dataPagamento],
       );
 
-      const novos: IPendencia[] = await qr.query(
-        `SELECT op."userId"::int AS "userId", NULL::int AS "agrupadoId", sum(op."valorGratuidade")::float AS valor
+      // Ordens nunca agrupadas: lidas uma vez só, e ligadas depois pelo id.
+      await qr.query(
+        `CREATE TEMP TABLE tmp_grat_ordens ON COMMIT DROP AS
+         SELECT op.id, op."userId" AS user_id, op."valorGratuidade" AS valor
            FROM ordem_pagamento op
           WHERE op."ordemPagamentoAgrupadoGratuidadeId" IS NULL
             AND op."userId" IS NOT NULL AND op."valorGratuidade" > 0
             AND op."nomeConsorcio" = ANY($3)
-            AND date_trunc('day', op."dataCaptura") BETWEEN $1::date AND $2::date
-          GROUP BY op."userId"`,
+            AND op."dataCaptura" >= $1::date AND op."dataCaptura" < $2::date + 1`,
         [dataInicio, dataFim, MODAIS_PENDENTES],
       );
 
-      const porFavorecido = new Map<number, IPendencia[]>();
-      for (const pendencia of [...antigos, ...novos]) {
-        porFavorecido.set(pendencia.userId, [...(porFavorecido.get(pendencia.userId) ?? []), pendencia]);
-      }
+      await qr.query(
+        `CREATE TEMP TABLE tmp_grat_favorecido ON COMMIT DROP AS
+         SELECT p.user_id,
+                round(sum(p.valor)::numeric, 2) AS total,
+                round(sum(p.valor) FILTER (WHERE p.agrupado_id IS NULL)::numeric, 2) AS valor_novo,
+                nextval('ordem_pagamento_agrupado_id_seq') AS pai_id,
+                nextval('ordem_pagamento_agrupado_id_seq') AS filha_id
+           FROM (SELECT user_id, agrupado_id, valor FROM tmp_grat_antigos
+                 UNION ALL
+                 SELECT user_id, NULL, sum(valor) FROM tmp_grat_ordens GROUP BY user_id) p
+           JOIN "user" u ON u.id = p.user_id
+          WHERE COALESCE(u.bloqueado, FALSE) = FALSE AND u."bankCode" IS NOT NULL
+            AND COALESCE(u."bankAgency", '') <> '' AND COALESCE(u."bankAccount", '') <> ''
+            AND COALESCE(u."bankAccountDigit", '') <> '' AND COALESCE(u."fullName", '') <> ''
+          GROUP BY p.user_id
+         HAVING sum(p.valor) > 0`,
+      );
 
-      const resultado: IAgruparGratuidadePendenteResult = { favorecidos: 0, ordensNovas: 0, agrupadosAntigos: 0, ignorados: 0 };
-      for (const [userId, pendencias] of porFavorecido) {
-        const [apto] = await qr.query(
-          `SELECT id FROM "user" u
-            WHERE u.id = $1 AND COALESCE(u.bloqueado, FALSE) = FALSE AND u."bankCode" IS NOT NULL
-              AND COALESCE(u."bankAgency", '') <> '' AND COALESCE(u."bankAccount", '') <> ''
-              AND COALESCE(u."bankAccountDigit", '') <> '' AND COALESCE(u."fullName", '') <> ''`,
-          [userId],
-        );
-        const total = Math.round(pendencias.reduce((soma, p) => soma + p.valor * 100, 0)) / 100;
-        if (!apto || !(total > 0)) {
-          resultado.ignorados++;
-          continue;
-        }
+      await qr.query(
+        `INSERT INTO ordem_pagamento_agrupado (id, "dataPagamento", "valorTotal", "createdAt", "updatedAt", "pagadorId", "ordemPagamentoAgrupadoId")
+         SELECT pai_id, $1::date, total, now(), now(), $2::int, NULL FROM tmp_grat_favorecido`,
+        [dataPagamento, pagadorId],
+      );
+      await qr.query(
+        `INSERT INTO ordem_pagamento_agrupado (id, "dataPagamento", "valorTotal", "createdAt", "updatedAt", "pagadorId", "ordemPagamentoAgrupadoId")
+         SELECT filha_id, $1::date, valor_novo, now(), now(), $2::int, pai_id FROM tmp_grat_favorecido WHERE valor_novo IS NOT NULL`,
+        [dataPagamento, pagadorId],
+      );
+      await qr.query(
+        `INSERT INTO ordem_pagamento_agrupado_historico
+           (id, "ordemPagamentoAgrupadoId", "dataReferencia", "userBankAccountDigit", "userBankAccount", "userBankAgency", "userBankCode", "userBankAccountType", "statusRemessa")
+         SELECT nextval('ordem_pagamento_agrupado_historico_id_seq'), g.agrupado_id, now(), u."bankAccountDigit", u."bankAccount", u."bankAgency",
+                u."bankCode"::varchar, COALESCE(u."bankAccountType", 'corrente'), $1::int
+           FROM (SELECT user_id, pai_id AS agrupado_id FROM tmp_grat_favorecido
+                 UNION ALL
+                 SELECT user_id, filha_id FROM tmp_grat_favorecido WHERE valor_novo IS NOT NULL) g
+           JOIN "user" u ON u.id = g.user_id`,
+        [StatusRemessaEnum.Criado],
+      );
+      await qr.query(
+        `UPDATE ordem_pagamento_agrupado a SET "ordemPagamentoAgrupadoId" = f.pai_id
+           FROM tmp_grat_antigos t
+           JOIN tmp_grat_favorecido f ON f.user_id = t.user_id
+          WHERE a.id = t.agrupado_id`,
+      );
+      await qr.query(
+        `UPDATE ordem_pagamento op SET "ordemPagamentoAgrupadoGratuidadeId" = f.filha_id
+           FROM tmp_grat_ordens t
+           JOIN tmp_grat_favorecido f ON f.user_id = t.user_id
+          WHERE op.id = t.id`,
+      );
 
-        const paiId = await this.criarAgrupado(qr, userId, total, dataPagamento, pagadorId, null);
-        const idsAntigos = pendencias.filter((p) => p.agrupadoId !== null).map((p) => p.agrupadoId);
-        if (idsAntigos.length) {
-          await qr.query(`UPDATE ordem_pagamento_agrupado SET "ordemPagamentoAgrupadoId" = $1 WHERE id = ANY($2::int[])`, [paiId, idsAntigos]);
-          resultado.agrupadosAntigos += idsAntigos.length;
-        }
-        const novo = pendencias.find((p) => p.agrupadoId === null);
-        if (novo) {
-          const filhaId = await this.criarAgrupado(qr, userId, novo.valor, dataPagamento, pagadorId, paiId);
-          const ligadas: unknown[] = await qr.query(
-            `WITH ligadas AS (
-               UPDATE ordem_pagamento SET "ordemPagamentoAgrupadoGratuidadeId" = $1
-                WHERE "ordemPagamentoAgrupadoGratuidadeId" IS NULL AND "userId" = $2 AND "valorGratuidade" > 0
-                  AND "nomeConsorcio" = ANY($5) AND date_trunc('day', "dataCaptura") BETWEEN $3::date AND $4::date
-               RETURNING id)
-             SELECT id FROM ligadas`,
-            [filhaId, userId, dataInicio, dataFim, MODAIS_PENDENTES],
-          );
-          resultado.ordensNovas += ligadas.length;
-        }
-        resultado.favorecidos++;
-      }
+      const [resultado] = await qr.query(
+        `SELECT (SELECT count(*) FROM tmp_grat_favorecido)::int AS favorecidos,
+                (SELECT count(*) FROM tmp_grat_ordens o JOIN tmp_grat_favorecido f ON f.user_id = o.user_id)::int AS "ordensNovas",
+                (SELECT count(*) FROM tmp_grat_antigos a JOIN tmp_grat_favorecido f ON f.user_id = a.user_id)::int AS "agrupadosAntigos",
+                (SELECT count(*) FROM (SELECT user_id FROM tmp_grat_antigos UNION SELECT user_id FROM tmp_grat_ordens) t
+                  WHERE NOT EXISTS (SELECT 1 FROM tmp_grat_favorecido f WHERE f.user_id = t.user_id))::int AS ignorados`,
+      );
       return resultado;
     });
-  }
-
-  private async criarAgrupado(qr: QueryRunner, userId: number, valor: number, dataPagamento: string, pagadorId: number, paiId: number | null): Promise<number> {
-    const [agrupado] = await qr.query(
-      `INSERT INTO ordem_pagamento_agrupado (id, "dataPagamento", "valorTotal", "createdAt", "updatedAt", "pagadorId", "ordemPagamentoAgrupadoId")
-       VALUES (nextval('ordem_pagamento_agrupado_id_seq'), $1::date, $2, now(), now(), $3, $4) RETURNING id`,
-      [dataPagamento, valor, pagadorId, paiId],
-    );
-    await qr.query(
-      `INSERT INTO ordem_pagamento_agrupado_historico
-         (id, "ordemPagamentoAgrupadoId", "dataReferencia", "userBankAccountDigit", "userBankAccount", "userBankAgency", "userBankCode", "userBankAccountType", "statusRemessa")
-       SELECT nextval('ordem_pagamento_agrupado_historico_id_seq'), $1, now(), u."bankAccountDigit", u."bankAccount", u."bankAgency",
-              u."bankCode"::varchar, COALESCE(u."bankAccountType", 'corrente'), $3
-         FROM "user" u WHERE u.id = $2`,
-      [agrupado.id, userId, StatusRemessaEnum.Criado],
-    );
-    return Number(agrupado.id);
   }
 
   async consultarRemessaAberta(): Promise<IRemessaGratuidadeAberta> {
@@ -218,7 +217,10 @@ export class PagamentoPendenteGratuidadeRepository {
         [dataPagamento, pagadorId, StatusRemessaEnum.Criado, StatusRemessaEnum.PreparadoParaEnvio],
       );
       const paiIds = pais.map((p) => p.id);
-      if (!paiIds.length) return { gruposRemovidos: 0, ordensDesvinculadas: 0 };
+      if (!paiIds.length) {
+        await this.apagarArquivosVazios(qr);
+        return { gruposRemovidos: 0, ordensDesvinculadas: 0 };
+      }
 
       const detalhes: { id: number; headerLoteId: number; headerArquivoId: number }[] = await qr.query(
         `SELECT d.id::int AS id, l.id::int AS "headerLoteId", l."headerArquivoId"::int AS "headerArquivoId"
@@ -268,8 +270,19 @@ export class PagamentoPendenteGratuidadeRepository {
         await qr.query(`DELETE FROM header_arquivo WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM header_lote WHERE "headerArquivoId" = $1)`, [arquivoId]);
       }
 
+      await this.apagarArquivosVazios(qr);
+
       return { gruposRemovidos: paiIds.length, ordensDesvinculadas: desvinculadas.length };
     });
+  }
+
+  /** Arquivo pendente aberto sem nenhum pagamento: sobra de um preparo interrompido. */
+  private async apagarArquivosVazios(qr: QueryRunner) {
+    const vazios = `SELECT ha.id FROM header_arquivo ha
+       WHERE ha.status = '${HeaderArquivoStatus._2_remessaGerado}' AND ha."remessaName" = '${HeaderName.GRATUIDADE_PENDENTE}'
+         AND NOT EXISTS (SELECT 1 FROM header_lote l JOIN detalhe_a d ON d."headerLoteId" = l.id WHERE l."headerArquivoId" = ha.id)`;
+    await qr.query(`DELETE FROM header_lote WHERE "headerArquivoId" IN (${vazios})`);
+    await qr.query(`DELETE FROM header_arquivo WHERE id IN (${vazios})`);
   }
 
   private async transacao<T>(fn: (qr: QueryRunner) => Promise<T>): Promise<T> {
