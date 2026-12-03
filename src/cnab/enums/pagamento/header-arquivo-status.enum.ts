@@ -11,4 +11,6 @@ export enum HeaderName{
   GUARDADOR = 'GUARDADOR',
   VLT = 'VLT',
   GRATUIDADE = 'GRATUIDADE',
+  /** Arquivo próprio das pendências de gratuidade: nunca se mistura com a gratuidade normal. */
+  GRATUIDADE_PENDENTE = 'GRATUIDADE_PENDENTE',
 }

@@ -120,8 +120,8 @@ export class OrdemPagamentoAgrupadoService {
     return await this.ordemPagamentoAgrupadoRepository.findAllPendente(dataInicio, dataFim, consorcio, dataPagamento, idsFavorecidos);
   }
 
-  async getOrdensGratuidade(dataInicio: Date, dataFim: Date, consorcio: string[] | undefined, dataPagamento?: Date) {
-    return await this.ordemPagamentoAgrupadoRepository.findAllGratuidade(dataInicio, dataFim, consorcio, dataPagamento);
+  async getOrdensGratuidade(dataInicio: Date, dataFim: Date, consorcio: string[] | undefined, dataPagamento?: Date, pendentes = false) {
+    return await this.ordemPagamentoAgrupadoRepository.findAllGratuidade(dataInicio, dataFim, consorcio, dataPagamento, pendentes);
   }
 
   async getOrdensUnicas(dataInicio: Date, dataFim: Date) {
