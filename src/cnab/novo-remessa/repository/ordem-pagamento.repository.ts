@@ -100,6 +100,19 @@ export class OrdemPagamentoRepository {
     return rows.map((r) => Number(r.bqId));
   }
 
+  /** Uma ordem do agrupado de gratuidade: ligada a ele ou, no agrupamento pendente, a uma das filhas. */
+  public async findOrdemGratuidade(idOrdemPagamentoAg: number): Promise<Nullable<OrdemPagamento>> {
+    const direta = await this.findOne({ ordemPagamentoAgrupadoGratuidade: { id: idOrdemPagamentoAg } });
+    if (direta) return direta;
+    const [daFilha] = await this.ordemPagamentoRepository.query(
+      `SELECT op.id FROM ordem_pagamento_agrupado f
+         JOIN ordem_pagamento op ON op."ordemPagamentoAgrupadoGratuidadeId" = f.id
+        WHERE f."ordemPagamentoAgrupadoId" = $1 LIMIT 1`,
+      [idOrdemPagamentoAg],
+    );
+    return daFilha ? await this.findOne({ id: daFilha.id }) : null;
+  }
+
   public async findOne(fields: EntityCondition<OrdemPagamento>): Promise<Nullable<OrdemPagamento>> {
     return await this.ordemPagamentoRepository.findOne({
       where: fields,

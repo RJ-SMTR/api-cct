@@ -181,8 +181,10 @@ export class OrdemPagamentoAgrupadoRepository {
     const dataIniForm = formatDateISODate(dataInicio)
     const dataFimForm = formatDateISODate(dataFim)
 
+    // Na gratuidade pendente as ordens ficam nas "filhas" e o pagamento sai pelo "pai"; a filha nunca é paga sozinha.
     let query = ` select distinct opa.* from ordem_pagamento op
-                  inner join ordem_pagamento_agrupado opa on opa.id = op."ordemPagamentoAgrupadoGratuidadeId"
+                  inner join ordem_pagamento_agrupado folha on folha.id = op."ordemPagamentoAgrupadoGratuidadeId"
+                  inner join ordem_pagamento_agrupado opa on opa.id = COALESCE(folha."ordemPagamentoAgrupadoId", folha.id)
                   inner join ordem_pagamento_agrupado_historico oph on opa.id = oph."ordemPagamentoAgrupadoId"
                   where oph."statusRemessa"= 0
                   and date_trunc('day',op."dataCaptura") between '${dataIniForm}' and '${dataFimForm}' `;
