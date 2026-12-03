@@ -25,6 +25,7 @@
     "src/cnab/novo-remessa/service/dashboard-pagamentos.utils.spec.ts",
     "src/cnab/novo-remessa/service/ordem-pagamento.service.importacao.spec.ts",
     "src/cnab/novo-remessa/service/ordem-pagamento.service.sincronizacao.spec.ts",
+    "src/cnab/novo-remessa/service/pagamento-modal.service.limpar.spec.ts",
     "src/cnab/novo-remessa/service/pagamento-pendente-gratuidade.service.spec.ts",
     "src/cnab/novo-remessa/service/pagamento-unico.service.spec.ts",
     "src/cnab/novo-remessa/service/pagamento-unico.utils.spec.ts",

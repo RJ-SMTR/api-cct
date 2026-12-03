@@ -124,9 +124,16 @@ export class PagamentoModalService {
 
   /**
    * Desfaz o preparo atual (de hoje) dos modais, devolvendo as ordens ao estado
-   * "não agrupada" para poderem ser preparadas de novo.
+   * "não agrupada" para poderem ser preparadas de novo. Na gratuidade, desfaz o que
+   * estiver preparado e não enviado. Sem informar o modo, vale o do último preparo.
    */
-  async limparPreparoAtual(): Promise<ILimparPreparoResult> {
+  async limparPreparoAtual(gratuidade = this.ultimoGratuidade): Promise<ILimparPreparoResult> {
+    if (gratuidade) {
+      if (this.preparando) {
+        throw new HttpException({ error: 'Há uma preparação em andamento. Aguarde terminar.' }, HttpStatus.CONFLICT);
+      }
+      return this.pagamentoConsorcioRepository.limparPreparoGratuidade(MODAIS);
+    }
     const dataPagamento = getInicioDoDiaBrasilia();
     return this.pagamentoConsorcioRepository.limparPreparo(dataPagamento, MODAIS);
   }
