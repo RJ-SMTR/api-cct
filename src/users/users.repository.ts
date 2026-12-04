@@ -491,6 +491,18 @@ export class UsersRepository {
     return atual && atual !== novo ? atual : undefined;
   }
 
+  /** O código tem ordens de pagamento que não são deste usuário? Um código que já foi dele não conta. */
+  async permitCodeHasOthersPayments(userId: number, permitCode: string): Promise<boolean> {
+    const [linha] = await this.entityManager.query(
+      `SELECT NOT EXISTS (SELECT 1 FROM user_permit_code_history h WHERE h.user_id = $1::int AND h.permit_code = $2::varchar)
+          AND (EXISTS (SELECT 1 FROM ordem_pagamento o
+                        WHERE (o."idOperadora" = $2::varchar OR o."idConsorcio" = $2::varchar) AND o."userId" IS DISTINCT FROM $1::int)
+            OR EXISTS (SELECT 1 FROM ordem_pagamento_unico u WHERE u."idOperadora" = $2::varchar)) AS "emUso"`,
+      [userId, permitCode],
+    );
+    return linha?.emUso === true;
+  }
+
   /** Histórico de códigos de permissão antigos do usuário, do mais recente para o mais antigo. */
   async findPermitCodeHistory(userId: number): Promise<UserPermitCodeHistory[]> {
     return this.entityManager.find(UserPermitCodeHistory, { where: { userId }, order: { createdAt: 'DESC', id: 'DESC' } });
