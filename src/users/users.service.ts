@@ -41,21 +41,6 @@ export enum userUploadEnum {
 const WORKSHEET_PARSER_WORKER_PATH = path.join(__dirname, 'workers', 'worksheet-parser.worker.js');
 const WORKSHEET_PARSER_TIMEOUT_MS = 10_000;
 
-const AGENT_PRIVILEGED_EDITOR_EMAILS = new Set([
-  'jessicasimas.smtr@gmail.com',
-  'felipe.ribeiro@prefeitura.rio',
-  'gabriel.guimaraes@prefeitura.rio',
-  'matthew.araujo@prefeitura.rio',
-  'williamfl2007@gmail.com',
-  'bernardo.marcos64@gmail.com'
-]);
-
-/**
- * Campos do guardador que, editados por outra pessoa, exigem a lista de exceção. Os dados bancários ficam de fora: todo
- * administrador pode alterá-los (quem não é administrador não edita o cadastro de ninguém além do próprio).
- */
-const AGENT_EXCEPTION_EDITABLE_FIELDS: Array<keyof User> = ['permitCode', 'phone'];
-
 /** 0 = não administra cadastros; quanto maior, mais alto o perfil. */
 const NIVEL_ADMINISTRATIVO: Partial<Record<RoleEnum, number>> = {
   [RoleEnum.admin]: 1,
@@ -140,36 +125,15 @@ export class UsersService {
       }
     }
 
-    // Só master (0) e master_ti (7) podem alterar o código de permissão.
+    // Código de permissão: o próprio usuário e os administradores alteram.
     if ('permitCode' in safeDataToUpdate && Number.isFinite(requesterId) && requesterId > 0) {
-      const [requesterAtual, alvo] = await Promise.all([this.findOne({ id: requesterId }), this.findOne({ id })]);
-      const roleId = Number(requesterAtual?.role?.id);
-      const podeAlterarCodigo = roleId === RoleEnum.master || roleId === RoleEnum.master_ti;
-      const mudou = String(safeDataToUpdate.permitCode ?? '').trim() !== String(alvo?.permitCode ?? '').trim();
-      if (mudou && !podeAlterarCodigo) {
-        throw new HttpException({ error: 'Forbidden', message: 'permitCodeEditForbidden' }, HttpStatus.FORBIDDEN);
-      }
-    }
-
-    if (Number.isFinite(requesterId) && requesterId > 0) {
-      const [requester, targetUser] = await Promise.all([
-        this.findOne({ id: requesterId }),
-        this.findOne({ id }),
-      ]);
-
-      const isTargetAgent = Number(targetUser?.role?.id) === RoleEnum.agentes;
-      const isOwnUpdate = requesterId === Number(id);
-      const requesterEmail = String(requester?.email || '').trim().toLowerCase();
-      const hasAgentExceptionAccess =
-        (Number(requester?.role?.id) === RoleEnum.admin || Number(requester?.role?.id) === RoleEnum.master || Number(requester?.role?.id) === RoleEnum.master_ti) &&
-        AGENT_PRIVILEGED_EDITOR_EMAILS.has(requesterEmail);
-
-      if (isTargetAgent && !isOwnUpdate && !hasAgentExceptionAccess) {
-        AGENT_EXCEPTION_EDITABLE_FIELDS.forEach((field) => {
-          if (field in safeDataToUpdate) {
-            delete safeDataToUpdate[field];
-          }
-        });
+      const alvo = await this.findOne({ id });
+      const novo = String(safeDataToUpdate.permitCode ?? '').trim();
+      if (novo !== String(alvo?.permitCode ?? '').trim()) {
+        safeDataToUpdate.permitCode = novo;
+        if (requesterId === Number(id) && nivelAdministrativo(alvo?.role?.id) === 0) {
+          await this.exigirCodigoSemPagamentosDeOutros(Number(id), novo);
+        }
       }
     }
 
@@ -194,6 +158,21 @@ export class UsersService {
     const nivelSolicitante = nivelAdministrativo(solicitante?.role?.id);
     if (nivelSolicitante === 0 || nivelSolicitante < nivelAdministrativo(alvo?.role?.id)) {
       throw negar();
+    }
+  }
+
+  /**
+   * As ordens de pagamento são ligadas à pessoa pelo código de permissão. Trocando o próprio código, ninguém pode
+   * assumir um código que já tem ordens de outra pessoa (ou de quem ainda não tem cadastro): esse caso é do administrador.
+   */
+  private async exigirCodigoSemPagamentosDeOutros(userId: number, codigo: string): Promise<void> {
+    const recusar = (motivo: string) =>
+      new HttpException({ error: HttpStatusMessage.UNPROCESSABLE_ENTITY, message: motivo, errors: { permitCode: motivo } }, HttpStatus.UNPROCESSABLE_ENTITY);
+    if (!codigo) {
+      throw recusar('permitCodeRequired');
+    }
+    if (await this.usersRepository.permitCodeHasOthersPayments(userId, codigo)) {
+      throw recusar('permitCodeHasPaymentOrders');
     }
   }
 

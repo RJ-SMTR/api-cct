@@ -66,13 +66,12 @@ describe('UsersService.update: edição de cadastro de terceiros', () => {
   it.each([
     ['um Admin', 3],
     ['um Admin Master', 2],
-  ])('deixa %s fora da lista de exceção alterar os dados bancários do guardador', async (_caso, solicitante) => {
+  ])('deixa %s alterar os dados bancários e o telefone do guardador', async (_caso, solicitante) => {
     const bancarios = { bankCode: 104, bankAgency: '1234', bankAccount: '55555', bankAccountDigit: '1' };
     await service.update(6, { ...bancarios, phone: '21999999999' }, 'teste', { id: solicitante });
     const gravado = repositorio.update.mock.calls[0][1];
     expect(gravado).toMatchObject(bancarios);
-    // telefone e código de permissão do guardador continuam só com a lista de exceção
-    expect(gravado).not.toHaveProperty('phone');
+    expect(gravado).toHaveProperty('phone', '21999999999');
   });
 
   it('não interfere nas chamadas internas, sem usuário solicitante', async () => {
@@ -123,6 +122,67 @@ describe('UsersService.update: troca de perfil', () => {
 
   it('não interfere nas chamadas internas, sem usuário solicitante', async () => {
     await trocar(20, new Role(RoleEnum.admin));
+    expect(repositorio.update).toHaveBeenCalled();
+  });
+});
+
+describe('UsersService.update: dados cadastrais', () => {
+  const perfis: Record<number, number> = { 2: RoleEnum.master, 3: RoleEnum.admin, 6: RoleEnum.agentes, 20: RoleEnum.user };
+  let repositorio: any;
+  let service: UsersService;
+
+  beforeEach(() => {
+    repositorio = {
+      findOne: jest.fn(async ({ where: { id } }) => ({ id, role: { id: perfis[id] }, permitCode: 'ATUAL' })),
+      update: jest.fn().mockResolvedValue({}),
+      permitCodeHasOthersPayments: jest.fn().mockResolvedValue(false),
+    };
+    service = new UsersService(repositorio, {} as any);
+  });
+
+  const cadastro = { fullName: 'Nome Novo', email: 'novo@example.com', phone: '21999999999', permitCode: ' NOVO ' };
+
+  it.each([
+    ['o permissionário no próprio cadastro', 20, 20],
+    ['o guardador no próprio cadastro', 6, 6],
+    ['um Admin no cadastro do permissionário', 20, 3],
+    ['um Admin no cadastro do guardador', 6, 3],
+    ['um Admin Master no cadastro do guardador', 6, 2],
+  ])('deixa %s alterar nome, e-mail, telefone e código', async (_caso, alvo, solicitante) => {
+    await service.update(alvo, { ...cadastro }, 'teste', { id: solicitante });
+    expect(repositorio.update.mock.calls[0][1]).toEqual({ ...cadastro, permitCode: 'NOVO' });
+  });
+
+  it.each([
+    ['o permissionário', 20],
+    ['o guardador', 6],
+  ])('não deixa %s assumir um código com ordens de pagamento de outros', async (_caso, id) => {
+    repositorio.permitCodeHasOthersPayments.mockResolvedValue(true);
+    await expect(service.update(id, { permitCode: 'ALHEIO' }, 'teste', { id })).rejects.toMatchObject({
+      status: HttpStatus.UNPROCESSABLE_ENTITY,
+      response: { errors: { permitCode: 'permitCodeHasPaymentOrders' } },
+    });
+    expect(repositorio.permitCodeHasOthersPayments).toHaveBeenCalledWith(id, 'ALHEIO');
+    expect(repositorio.update).not.toHaveBeenCalled();
+  });
+
+  it('deixa o administrador atribuir um código que já tem ordens', async () => {
+    repositorio.permitCodeHasOthersPayments.mockResolvedValue(true);
+    await service.update(20, { permitCode: 'COM_ORDENS' }, 'teste', { id: 3 });
+    expect(repositorio.update).toHaveBeenCalled();
+    expect(repositorio.permitCodeHasOthersPayments).not.toHaveBeenCalled();
+  });
+
+  it('não deixa o próprio usuário apagar o código', async () => {
+    await expect(service.update(20, { permitCode: '  ' }, 'teste', { id: 20 })).rejects.toMatchObject({
+      response: { errors: { permitCode: 'permitCodeRequired' } },
+    });
+    expect(repositorio.update).not.toHaveBeenCalled();
+  });
+
+  it('não consulta ordens quando o código não muda', async () => {
+    await service.update(20, { permitCode: 'ATUAL', phone: '21999999999' }, 'teste', { id: 20 });
+    expect(repositorio.permitCodeHasOthersPayments).not.toHaveBeenCalled();
     expect(repositorio.update).toHaveBeenCalled();
   });
 });
