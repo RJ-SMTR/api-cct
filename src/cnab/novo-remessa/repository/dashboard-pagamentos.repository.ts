@@ -85,13 +85,25 @@ export class DashboardPagamentosRepository {
                oph."statusRemessa" AS status,
                NULLIF(TRIM(oph."motivoStatusRemessa"), '') AS motivo_codigo,
                hl."headerArquivoId" AS remessa_id,
-               oph."userBankCode" AS banco,
-               oph."userBankAgency" AS agencia,
-               oph."userBankAccount" || '-' || oph."userBankAccountDigit" AS conta_bancaria
+               -- Conta do histórico, a que foi escrita no remessa. Pendência paga: a do histórico que de fato pagou.
+               CASE WHEN pago.id IS NULL THEN oph."userBankCode" ELSE pago."userBankCode" END AS banco,
+               CASE WHEN pago.id IS NULL THEN oph."userBankAgency" ELSE pago."userBankAgency" END AS agencia,
+               CASE WHEN pago.id IS NULL THEN oph."userBankAccount" || '-' || oph."userBankAccountDigit"
+                    ELSE pago."userBankAccount" || '-' || pago."userBankAccountDigit" END AS conta_bancaria
         FROM detalhe_a da
         JOIN ordem_pagamento_agrupado_historico oph ON oph.id = da."ordemPagamentoAgrupadoHistoricoId"
         JOIN ordem_pagamento_agrupado opa ON opa.id = oph."ordemPagamentoAgrupadoId"
         LEFT JOIN header_lote hl ON hl.id = da."headerLoteId"
+        -- Status 5 (pendência paga) com agrupado pai: o dinheiro foi para a conta do pagamento do pai.
+        LEFT JOIN LATERAL (
+          SELECT ph.id, ph."userBankCode", ph."userBankAgency", ph."userBankAccount", ph."userBankAccountDigit"
+            FROM ordem_pagamento_agrupado_historico ph
+           WHERE oph."statusRemessa" = 5
+             AND ph."ordemPagamentoAgrupadoId" = opa."ordemPagamentoAgrupadoId"
+             AND ph."statusRemessa" IN (3, 5)
+           ORDER BY ph.id DESC
+           LIMIT 1
+        ) pago ON true
         WHERE da."dataVencimento" >= $1::date
           AND da."dataVencimento" < ($2::date + 1)
           AND opa."pagadorId" = ANY($3::int[])
