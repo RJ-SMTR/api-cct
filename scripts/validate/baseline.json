@@ -18,6 +18,7 @@
     "src/auth-licensee/auth-licensee.service.spec.ts",
     "src/auth/auth.service.spec.ts",
     "src/cnab/novo-remessa/repository/limpar-preparo-enviados.spec.ts",
+    "src/cnab/novo-remessa/repository/dashboard-pagamentos.repository.conta.spec.ts",
     "src/cnab/novo-remessa/repository/ordem-pagamento-pendentes.spec.ts",
     "src/cnab/novo-remessa/repository/ordem-pagamento.repository.save.spec.ts",
     "src/cnab/novo-remessa/repository/pagamento-pendente.repository.limpar.spec.ts",
