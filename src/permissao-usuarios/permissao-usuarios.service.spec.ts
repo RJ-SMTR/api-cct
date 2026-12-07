@@ -27,6 +27,7 @@ describe('PermissaoUsuariosService', () => {
     consulta.getManyAndCount = jest.fn().mockResolvedValue([[{ id: ALVO, fullName: 'Maria', role: PERFIS[1] }], 1]);
     usuarios = {
       findOne: jest.fn(async ({ where: { id } }) => {
+        await Promise.resolve();
         if (id === ADMIN_TI) return { id, role: { id: perfilDoSolicitante } };
         if (id === ALVO) return { id, fullName: 'Maria', cpfCnpj: '12345678900', permitCode: '999', role: PERFIS[1] };
         return null;
@@ -36,7 +37,7 @@ describe('PermissaoUsuariosService', () => {
     };
     perfis = {
       find: jest.fn().mockResolvedValue(PERFIS),
-      findOne: jest.fn(async ({ where: { id } }) => PERFIS.find((p) => p.id === id) ?? null),
+      findOne: jest.fn(({ where: { id } }) => Promise.resolve(PERFIS.find((p) => p.id === id) ?? null)),
     };
     convites = {
       findRecentByUser: jest.fn().mockResolvedValue({ id: 700 }),
@@ -65,6 +66,7 @@ describe('PermissaoUsuariosService', () => {
 
     beforeEach(() => {
       usuarios.findOne = jest.fn(async ({ where }) => {
+        await Promise.resolve();
         if (where.id === ADMIN_TI) return { id: ADMIN_TI, role: { id: perfilDoSolicitante } };
         if (where.id === ALVO) return cadastro;
         return null; // ninguém mais tem o mesmo e-mail/CPF/código
@@ -106,6 +108,7 @@ describe('PermissaoUsuariosService', () => {
 
     it('recusa e-mail, CPF ou código que já são de outro usuário', async () => {
       usuarios.findOne = jest.fn(async ({ where }) => {
+        await Promise.resolve();
         if (where.id === ADMIN_TI) return { id: ADMIN_TI, role: { id: perfilDoSolicitante } };
         if (where.id === ALVO) return cadastro;
         return { id: 55 };
