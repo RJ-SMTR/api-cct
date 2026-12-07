@@ -86,7 +86,7 @@ export class RemessaService {
     const valorMaximoIndevido = opcoesIndevido?.valorMaximo ?? VALOR_MAXIMO_DESCONTO_INDEVIDO_PADRAO;
     let ordens;
     if (gratuidade) {
-      ordens = await this.ordemPagamentoAgrupadoService.getOrdensGratuidade(dataInicio, dataFim, consorcio, dataPgto, headerNameOverride === HeaderName.GRATUIDADE_PENDENTE);
+      ordens = await this.ordemPagamentoAgrupadoService.getOrdensGratuidade(dataInicio, dataFim, consorcio, dataPgto, headerNameOverride === HeaderName.GRATUIDADE_PENDENTE, idsFavorecidos);
     } else if (pagamentoUnico) {
       ordens = await this.ordemPagamentoAgrupadoService.getOrdensUnicas(dataInicio, dataFim);
     } else {

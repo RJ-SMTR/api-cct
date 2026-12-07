@@ -28,6 +28,7 @@
     "src/cnab/novo-remessa/service/ordem-pagamento.service.sincronizacao.spec.ts",
     "src/cnab/novo-remessa/service/pagamento-modal.service.limpar.spec.ts",
     "src/cnab/novo-remessa/service/pagamento-pendente-gratuidade.service.spec.ts",
+    "src/cnab/novo-remessa/service/pagamento-pendente-individual.service.spec.ts",
     "src/cnab/novo-remessa/service/pagamento-unico.service.spec.ts",
     "src/cnab/novo-remessa/service/pagamento-unico.utils.spec.ts",
     "src/cnab/novo-remessa/service/proximo-pagamento.service.spec.ts",

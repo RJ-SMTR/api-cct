@@ -8,7 +8,7 @@ import { parseFimDoDia, parseInicioDoDia } from 'src/utils/date-utils';
 import { IRequest } from 'src/utils/interfaces/request.interface';
 import { ParseNumberPipe } from 'src/utils/pipes/parse-number.pipe';
 import { PagamentoConsorcioEnviarBancoDto } from '../dto/pagamento-consorcio-enviar-banco.dto';
-import { PagamentoConsorcioPrepararDto } from '../dto/pagamento-consorcio-preparar.dto';
+import { PagamentoPendentePrepararDto } from '../dto/pagamento-pendente-preparar.dto';
 import { PagamentoConsorcioValorBiDto } from '../dto/pagamento-consorcio-valor-bi.dto';
 import { PagamentoPendenteGratuidadeService } from '../service/pagamento-pendente-gratuidade.service';
 
@@ -23,8 +23,8 @@ export class PagamentoPendenteGratuidadeController {
 
   @Post('preparar')
   @HttpCode(HttpStatus.OK)
-  preparar(@Body() dto: PagamentoConsorcioPrepararDto) {
-    this.service.iniciarPreparacao(parseInicioDoDia(dto.dataInicio.slice(0, 10)), parseFimDoDia(dto.dataFim.slice(0, 10)));
+  preparar(@Body() dto: PagamentoPendentePrepararDto) {
+    this.service.iniciarPreparacao(parseInicioDoDia(dto.dataInicio.slice(0, 10)), parseFimDoDia(dto.dataFim.slice(0, 10)), dto.userId);
     return { iniciado: true };
   }
 

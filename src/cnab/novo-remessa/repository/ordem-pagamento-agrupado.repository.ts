@@ -45,7 +45,7 @@ export class OrdemPagamentoAgrupadoRepository {
 
   
 
-  public async findParent(dataPagamento?: Date) {
+  public async findParent(dataPagamento?: Date, idsFavorecidos?: string[]) {
     let queryPai = `
     select distinct opa.* from ordem_pagamento_agrupado opa
 							    inner join ordem_pagamento_agrupado_historico oph on opa.id = oph."ordemPagamentoAgrupadoId"
@@ -60,9 +60,16 @@ export class OrdemPagamentoAgrupadoRepository {
       queryPai = queryPai + `and "dataPagamento" ='${dataPagamentoForm}'`
 
     }
+    if (idsFavorecidos?.length) {
+      // Preparo restrito a favorecidos: o pai de outra pessoa não pode entrar no arquivo.
+      queryPai = queryPai + ` and EXISTS (SELECT 1 FROM ordem_pagamento_agrupado f
+        JOIN ordem_pagamento o ON o."ordemPagamentoAgrupadoId" = f.id
+        WHERE f."ordemPagamentoAgrupadoId" = opa.id AND o."userId" IN (${idsFavorecidos.map(Number).join(',')}))`;
+    }
     const queryRunnerPai = this.dataSource.createQueryRunner();
     await queryRunnerPai.connect();
     const resultPai: any[] = await queryRunnerPai.query(queryPai);
+    await queryRunnerPai.release();
     return resultPai.map(r => new OrdemPagamentoAgrupado(r))
   }
 
@@ -78,7 +85,7 @@ export class OrdemPagamentoAgrupadoRepository {
     const dataIniForm = formatDateISODate(dataInicio);
     const dataFimForm = formatDateISODate(dataFim);
 
-    const paiResult = await this.findParent(dataPagamento);
+    const paiResult = await this.findParent(dataPagamento, idsFavorecidos);
     let result: OrdemPagamentoAgrupado[] = [...paiResult];
 
     const queryRunnerChild = this.dataSource.createQueryRunner();
@@ -174,7 +181,7 @@ export class OrdemPagamentoAgrupadoRepository {
   }
 
   /** Agrupados de gratuidade ainda não preparados (vínculo em ordem_pagamento."ordemPagamentoAgrupadoGratuidadeId"). */
-  public async findAllGratuidade(dataInicio: Date, dataFim: Date, nomeConsorcio?: string[], dataPagamento?: Date, pendentes = false): Promise<OrdemPagamentoAgrupado[]> {
+  public async findAllGratuidade(dataInicio: Date, dataFim: Date, nomeConsorcio?: string[], dataPagamento?: Date, pendentes = false, idsFavorecidos?: string[]): Promise<OrdemPagamentoAgrupado[]> {
     if (!(dataInicio !== undefined && dataFim !== undefined && dataFim >= dataInicio)) {
       return [];
     }
@@ -201,6 +208,9 @@ export class OrdemPagamentoAgrupadoRepository {
       query = query + ` and op."nomeConsorcio" in ('${nomeConsorcio.join("','")}') `;
     }
 
+    if (idsFavorecidos?.length) {
+      query = query + ` and op."userId" in (${idsFavorecidos.map(Number).join(',')}) `;
+    }
     this.logger.debug(query);
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();

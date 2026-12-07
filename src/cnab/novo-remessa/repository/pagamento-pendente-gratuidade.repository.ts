@@ -46,7 +46,7 @@ export class PagamentoPendenteGratuidadeRepository {
    * Em uma única transação e em poucas consultas (um período grande tem milhares de favorecidos; consultar um a um
    * estoura o tempo). Datas 'YYYY-MM-DD'.
    */
-  async agrupar(dataInicio: string, dataFim: string, dataPagamento: string, pagadorId: number): Promise<IAgruparGratuidadePendenteResult> {
+  async agrupar(dataInicio: string, dataFim: string, dataPagamento: string, pagadorId: number, userId?: number): Promise<IAgruparGratuidadePendenteResult> {
     return this.transacao(async (qr) => {
       // Agrupados antigos: um por linha, valendo o valor inteiro (não dá para pagar um agrupado pela metade).
       await qr.query(
@@ -57,6 +57,7 @@ export class PagamentoPendenteGratuidadeRepository {
             WHERE op."ordemPagamentoAgrupadoGratuidadeId" IS NOT NULL
               AND op."nomeConsorcio" = ANY($3)
               AND op."dataCaptura" >= $1::date AND op."dataCaptura" < $2::date + 1
+              AND ($8::int IS NULL OR op."userId" = $8::int)
             GROUP BY 1)
          SELECT n.user_id, f.id AS agrupado_id, f."valorTotal" AS valor
            FROM no_periodo n
@@ -71,7 +72,7 @@ export class PagamentoPendenteGratuidadeRepository {
                      AND NOT EXISTS (SELECT 1 FROM ordem_pagamento_agrupado_historico x
                                        JOIN detalhe_a d ON d."ordemPagamentoAgrupadoHistoricoId" = x.id
                                       WHERE x."ordemPagamentoAgrupadoId" = topo.id)))`,
-        [dataInicio, dataFim, MODAIS_PENDENTES, pagadorId, StatusRemessaEnum.NaoEfetivado, StatusRemessaEnum.Criado, dataPagamento],
+        [dataInicio, dataFim, MODAIS_PENDENTES, pagadorId, StatusRemessaEnum.NaoEfetivado, StatusRemessaEnum.Criado, dataPagamento, userId ?? null],
       );
 
       // Ordens nunca agrupadas: lidas uma vez só, e ligadas depois pelo id.
@@ -82,8 +83,9 @@ export class PagamentoPendenteGratuidadeRepository {
           WHERE op."ordemPagamentoAgrupadoGratuidadeId" IS NULL
             AND op."userId" IS NOT NULL AND op."valorGratuidade" > 0
             AND op."nomeConsorcio" = ANY($3)
-            AND op."dataCaptura" >= $1::date AND op."dataCaptura" < $2::date + 1`,
-        [dataInicio, dataFim, MODAIS_PENDENTES],
+            AND op."dataCaptura" >= $1::date AND op."dataCaptura" < $2::date + 1
+            AND ($4::int IS NULL OR op."userId" = $4::int)`,
+        [dataInicio, dataFim, MODAIS_PENDENTES, userId ?? null],
       );
 
       await qr.query(
