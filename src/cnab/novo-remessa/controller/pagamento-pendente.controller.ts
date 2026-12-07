@@ -34,10 +34,7 @@ export class PagamentoPendenteController {
   @Get('consulta')
   @HttpCode(HttpStatus.OK)
   async consulta(@Param('tipo') tipo: string, @Query() dto: PagamentoPendenteConsultaDto) {
-    if (tipoValido(tipo) !== 'permissionarios') {
-      throw new HttpException({ error: 'A consulta vale só para permissionários.' }, HttpStatus.NOT_FOUND);
-    }
-    return this.consultaService.consultar(dto, false);
+    return tipoValido(tipo) === 'guardadores' ? this.consultaService.consultarGuardadores(dto) : this.consultaService.consultar(dto, false);
   }
 
   @Post('preparar')
@@ -46,14 +43,11 @@ export class PagamentoPendenteController {
     return this.service.prepararPagamentos(tipoValido(tipo), parseInicioDoDia(dto.dataInicio), parseFimDoDia(dto.dataFim), dto.userId);
   }
 
-  /** Permissionários para o preparo individual. */
+  /** Permissionários ou guardadores para o preparo individual. */
   @Get('favorecidos')
   @HttpCode(HttpStatus.OK)
   async favorecidos(@Param('tipo') tipo: string, @Query('busca') busca: string) {
-    if (tipoValido(tipo) !== 'permissionarios') {
-      throw new HttpException({ error: 'O preparo individual vale só para permissionários.' }, HttpStatus.NOT_FOUND);
-    }
-    return this.service.buscarFavorecidos(busca);
+    return this.service.buscarFavorecidos(tipoValido(tipo), busca);
   }
 
   @Get('preparados')

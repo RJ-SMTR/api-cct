@@ -1,6 +1,7 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { RoleEnum } from 'src/roles/roles.enum';
+import type { TipoPendente } from './pagamento-pendente.repository';
 
 export interface IFavorecidoPendente {
   id: number;
@@ -9,13 +10,18 @@ export interface IFavorecidoPendente {
   permitCode: string | null;
 }
 
-/** Escolha do permissionário no preparo individual de pendências. */
+const PERFIS: Record<TipoPendente, { role: RoleEnum; nome: string }> = {
+  permissionarios: { role: RoleEnum.user, nome: 'permissionário' },
+  guardadores: { role: RoleEnum.agentes, nome: 'guardador' },
+};
+
+/** Escolha do permissionário ou do guardador no preparo individual de pendências. */
 @Injectable()
 export class FavorecidoPendenteRepository {
   constructor(private readonly dataSource: DataSource) {}
 
-  /** Até 20 permissionários por nome, CPF/CNPJ ou código de permissão (mínimo de 3 caracteres). */
-  async buscar(busca: string): Promise<IFavorecidoPendente[]> {
+  /** Até 20 pessoas do tipo, por nome, CPF/CNPJ ou código (mínimo de 3 caracteres). */
+  async buscar(busca: string, tipo: TipoPendente = 'permissionarios'): Promise<IFavorecidoPendente[]> {
     const termo = String(busca ?? '').trim();
     if (termo.length < 3) {
       return [];
@@ -27,26 +33,28 @@ export class FavorecidoPendenteRepository {
         WHERE u."roleId" = $1 AND (u."fullName" ILIKE $2 OR u."cpfCnpj" LIKE $2 OR u."permitCode" LIKE $2)
         ORDER BY u."fullName", u.id
         LIMIT 20`,
-      [RoleEnum.user, contem],
+      [PERFIS[tipo].role, contem],
     );
   }
 
   /** Recusa com o motivo quem o agrupamento deixaria de fora sem avisar. */
-  async exigirApto(userId: number): Promise<void> {
+  async exigirApto(userId: number, tipo: TipoPendente = 'permissionarios'): Promise<void> {
+    const perfil = PERFIS[tipo];
+    const pessoa = perfil.nome;
     const [u] = await this.dataSource.query(
       `SELECT COALESCE(u.bloqueado, FALSE) AS bloqueado,
               (u."bankCode" IS NOT NULL AND COALESCE(u."bankAgency", '') <> '' AND COALESCE(u."bankAccount", '') <> ''
                AND COALESCE(u."bankAccountDigit", '') <> '') AS "temConta"
          FROM "user" u
         WHERE u.id = $1 AND u."roleId" = $2`,
-      [userId, RoleEnum.user],
+      [userId, perfil.role],
     );
     const motivo = !u
-      ? 'Permissionário não encontrado.'
+      ? `${pessoa.charAt(0).toUpperCase()}${pessoa.slice(1)} não encontrado.`
       : u.bloqueado
-      ? 'Este permissionário está bloqueado.'
+      ? `Este ${pessoa} está bloqueado.`
       : !u.temConta
-      ? 'Este permissionário está com os dados bancários incompletos.'
+      ? `Este ${pessoa} está com os dados bancários incompletos.`
       : null;
     if (motivo) {
       throw new HttpException({ error: motivo }, HttpStatus.UNPROCESSABLE_ENTITY);

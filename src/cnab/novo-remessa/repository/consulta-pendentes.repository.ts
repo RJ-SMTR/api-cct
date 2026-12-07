@@ -5,7 +5,7 @@ import { PagadorContaEnum } from 'src/cnab/enums/pagamento/pagador.enum';
 import { MOTIVOS_NAO_REJEICAO, SQL_HOJE_BRASILIA, pendenciaOrdemSoltaPermissionario } from 'src/relatorio/novo-remessa/queries/regras-pendencia';
 import { MODAIS_PENDENTES } from './pagamento-pendente.repository';
 
-export type SituacaoPendente = 'nunca_agrupado' | 'rejeitado' | 'agrupado_nao_enviado';
+export type SituacaoPendente = 'nunca_agrupado' | 'rejeitado' | 'agrupado_nao_enviado' | 'fora';
 
 export interface ILinhaConsultaPendente {
   userId: number;
@@ -81,6 +81,131 @@ export class ConsultaPendentesRepository {
          JOIN "user" u ON u.id = l.user_id
         ORDER BY u."fullName", l.user_id, l.data, l.situacao`,
       [dataInicio, dataFim, MODAIS_PENDENTES, userId ?? null],
+    );
+  }
+
+  /**
+   * Espelha P_AGRUPAR_ORDENS_GUARDADOR_PENDENTE (migration 1792300000000): mudou lá, muda aqui. As linhas que entram têm o
+   * valor que o preparo somaria (rejeitado e nunca enviado não dependem do período). As linhas 'fora' são as ordens do
+   * período ainda não pagas que o preparo não pega, com o motivo.
+   */
+  async consultarGuardadores(dataInicio: string, dataFim: string, hoje: string, userId?: number): Promise<ILinhaConsultaPendente[]> {
+    return this.dataSource.query(
+      `WITH abertas AS (
+         SELECT o.id, o."userId" AS user_id, o."dataOrdem"::date AS dia, o."valorRepasseGuardador" AS valor,
+                a.id AS agr, a."ordemPagamentoAgrupadoId" AS pai
+           FROM ordem_pagamento_guardador o
+           LEFT JOIN ordem_pagamento_agrupado a ON a.id = o."ordemPagamentoAgrupadoId"
+          WHERE o."userId" IS NOT NULL AND ($4::int IS NULL OR o."userId" = $4::int)
+            AND NOT EXISTS (SELECT 1 FROM ordem_pagamento_agrupado_historico h
+                             WHERE h."ordemPagamentoAgrupadoId" IN (a.id, a."ordemPagamentoAgrupadoId") AND h."statusRemessa" IN (3, 5))
+       ),
+       marcadas AS (
+         SELECT b.*, public.fn_ordem_guardador_ja_paga_ou_em_andamento(b.id) AS duplicada,
+                u."bloqueado" IS TRUE AS bloqueado,
+                (COALESCE(trim(u."fullName"), '') = '' OR u."bankCode" IS NULL OR COALESCE(trim(u."bankAgency"), '') = ''
+                  OR COALESCE(trim(u."bankAccount"), '') = '' OR COALESCE(trim(u."bankAccountDigit"), '') = '') AS sem_dados
+           FROM abertas b
+           JOIN "user" u ON u.id = b.user_id
+       ),
+       grupos AS (
+         SELECT a.id AS agr, a."ordemPagamentoAgrupadoId" AS pai, a."dataPagamento"::date AS data_pgto, a."valorTotal" AS total,
+                a."pagadorId" IN (SELECT pg.id FROM pagador pg WHERE pg.conta = $5) AS rotativo,
+                EXISTS (SELECT 1 FROM ordem_pagamento_guardador x WHERE x."ordemPagamentoAgrupadoId" = a.id AND x."dataOrdem"::date >= $3::date) AS tem_hoje,
+                COALESCE((SELECT sum(x."valorRepasseGuardador") FROM ordem_pagamento_guardador x
+                           WHERE x."ordemPagamentoAgrupadoId" = a.id AND public.fn_ordem_guardador_ja_paga_ou_em_andamento(x.id)), 0) AS duplicado,
+                EXISTS (SELECT 1 FROM ordem_pagamento_agrupado f WHERE f."ordemPagamentoAgrupadoId" = a.id) AS tem_filhas,
+                h.enviado, h.so_criado, p.pai_enviado, p.pai_criado,
+                d.tem_detalhe, d.rejeitado, d.rejeitado_zerado, d.rejeitado_sem_motivo,
+                r.id IS NOT NULL AS rejeicao, r.vencimento, r.efetivado, r.motivo
+           FROM ordem_pagamento_agrupado a
+          CROSS JOIN LATERAL (
+            SELECT COALESCE(bool_or(x."statusRemessa" IN (1, 2)), FALSE) AS enviado,
+                   COALESCE(bool_and(x."statusRemessa" = 0), TRUE) AS so_criado
+              FROM ordem_pagamento_agrupado_historico x WHERE x."ordemPagamentoAgrupadoId" = a.id) h
+          CROSS JOIN LATERAL (
+            SELECT COALESCE(bool_or(x."statusRemessa" IN (1, 2)), FALSE) AS pai_enviado,
+                   COALESCE(bool_or(x."statusRemessa" = 0), FALSE) AS pai_criado
+              FROM ordem_pagamento_agrupado_historico x WHERE x."ordemPagamentoAgrupadoId" = a."ordemPagamentoAgrupadoId") p
+          CROSS JOIN LATERAL (
+            SELECT count(*) > 0 AS tem_detalhe,
+                   COALESCE(bool_or(x."statusRemessa" = 4), FALSE) AS rejeitado,
+                   COALESCE(bool_or(x."statusRemessa" = 4 AND da."valorLancamento" = 0), FALSE) AS rejeitado_zerado,
+                   COALESCE(bool_or(x."statusRemessa" = 4 AND (x."motivoStatusRemessa" IS NULL OR x."motivoStatusRemessa" IN (${motivosNaoRejeicao}))), FALSE) AS rejeitado_sem_motivo
+              FROM ordem_pagamento_agrupado_historico x
+              JOIN detalhe_a da ON da."ordemPagamentoAgrupadoHistoricoId" = x.id
+             WHERE x."ordemPagamentoAgrupadoId" = a.id) d
+           LEFT JOIN LATERAL (
+            -- Rejeição que permite reenvio: vale a tentativa mais recente.
+            SELECT da.id, da."dataVencimento"::date AS vencimento, da."valorRealEfetivado" AS efetivado, x."motivoStatusRemessa"::text AS motivo
+              FROM ordem_pagamento_agrupado_historico x
+              JOIN detalhe_a da ON da."ordemPagamentoAgrupadoHistoricoId" = x.id
+             WHERE x."ordemPagamentoAgrupadoId" = a.id AND x."statusRemessa" = ${StatusRemessaEnum.NaoEfetivado}
+               AND x."motivoStatusRemessa" IS NOT NULL AND x."motivoStatusRemessa" NOT IN (${motivosNaoRejeicao})
+               AND da."valorLancamento" <> '0.00'
+             ORDER BY da.id DESC LIMIT 1) r ON TRUE
+          WHERE a.id IN (SELECT agr FROM marcadas WHERE agr IS NOT NULL)
+       ),
+       elegiveis AS (
+         SELECT g.*,
+                CASE
+                  WHEN g.rejeicao AND NOT g.enviado AND NOT g.pai_enviado AND NOT g.pai_criado AND NOT g.tem_hoje
+                       AND g.efetivado - g.duplicado > 0 THEN 'rejeitado'
+                  WHEN g.rotativo AND g.pai IS NULL AND g.data_pgto < $3::date - 1 AND g.so_criado AND NOT g.tem_detalhe
+                       AND NOT g.tem_filhas AND NOT g.tem_hoje AND g.total - g.duplicado > 0 THEN 'agrupado_nao_enviado'
+                END AS situacao
+           FROM grupos g
+       ),
+       avaliadas AS (
+         SELECT m.user_id, m.dia, m.valor, m.agr, e.situacao, e.vencimento, e.data_pgto, e.motivo AS codigo,
+                CASE WHEN e.situacao = 'rejeitado' THEN e.efetivado ELSE e.total END - e.duplicado AS valor_grupo,
+                CASE
+                  WHEN m.bloqueado THEN 'Guardador bloqueado'
+                  WHEN m.sem_dados THEN 'Dados bancários incompletos'
+                  WHEN m.dia >= $3::date OR e.tem_hoje THEN 'Ordem de hoje: ainda no ciclo normal'
+                  WHEN m.duplicada THEN 'Duplicada de ordem já paga ou em pagamento'
+                  WHEN m.agr IS NULL AND m.valor = 0 THEN 'Ordem sem valor'
+                  WHEN m.agr IS NULL AND m.dia NOT BETWEEN $1::date AND $2::date THEN 'Fora do período informado'
+                  WHEN m.agr IS NULL OR e.situacao IS NOT NULL THEN NULL
+                  WHEN e.enviado OR e.pai_enviado THEN 'Enviada ao banco, aguardando retorno'
+                  WHEN e.pai_criado THEN 'Já está em um preparo de pendentes não enviado'
+                  WHEN e.rejeitado_zerado THEN 'Lançamento de R$ 0,00: conferir abatimento de pagamento indevido'
+                  WHEN e.rejeitado_sem_motivo THEN 'Rejeitada sem motivo que permita reenvio'
+                  WHEN e.rejeicao THEN 'Rejeitada sem valor a reenviar'
+                  WHEN e.pai IS NOT NULL THEN 'Pendência anterior não foi paga e não é reprocessada automaticamente'
+                  WHEN e.tem_detalhe THEN 'Preparada em remessa e sem envio'
+                  WHEN NOT e.so_criado THEN 'Situação da remessa não tratada pelos pendentes'
+                  WHEN NOT e.rotativo THEN 'Agrupada em outra conta pagadora'
+                  WHEN e.data_pgto >= $3::date - 1 THEN 'Agrupada ontem ou hoje: ainda no ciclo normal'
+                  ELSE 'Fora das regras de pendência'
+                END AS impedimento
+           FROM marcadas m
+           LEFT JOIN elegiveis e ON e.agr = m.agr
+       ),
+       entram AS (
+         SELECT user_id, 'nunca_agrupado' AS situacao, dia AS data, NULL::text AS motivo, count(*) AS quantidade, sum(valor) AS valor
+           FROM avaliadas
+          WHERE impedimento IS NULL AND agr IS NULL
+          GROUP BY user_id, dia
+         UNION ALL
+         SELECT user_id, situacao, CASE WHEN situacao = 'rejeitado' THEN vencimento ELSE data_pgto END, max(codigo),
+                count(*), max(valor_grupo)
+           FROM avaliadas
+          WHERE impedimento IS NULL AND agr IS NOT NULL
+          GROUP BY user_id, agr, situacao, vencimento, data_pgto
+       ),
+       fora AS (
+         SELECT user_id, 'fora' AS situacao, dia AS data, impedimento AS motivo, count(*) AS quantidade, sum(valor) AS valor
+           FROM avaliadas
+          WHERE impedimento IS NOT NULL AND dia BETWEEN $1::date AND $2::date
+          GROUP BY user_id, dia, impedimento
+       )
+       SELECT l.user_id::int AS "userId", u."fullName" AS "nomeUsuario", 'Guardador' AS "nomeConsorcio", l.situacao,
+              to_char(l.data, 'YYYY-MM-DD') AS data, l.motivo, l.quantidade::int AS quantidade, round(l.valor::numeric, 2)::float AS valor
+         FROM (SELECT * FROM entram UNION ALL SELECT * FROM fora) l
+         JOIN "user" u ON u.id = l.user_id
+        ORDER BY (l.situacao = 'fora'), u."fullName", l.user_id, l.data, l.motivo`,
+      [dataInicio, dataFim, hoje, userId ?? null, PagadorContaEnum.ContaRotativo],
     );
   }
 

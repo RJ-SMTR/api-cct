@@ -6,7 +6,7 @@ describe('ConsultaPendentesService', () => {
   const PERIODO = { dataInicio: '2026-01-01', dataFim: '2026-11-27' };
 
   function montar() {
-    const repository = { consultar: jest.fn().mockResolvedValue([]), consultarGratuidade: jest.fn().mockResolvedValue([]) };
+    const repository = { consultar: jest.fn().mockResolvedValue([]), consultarGratuidade: jest.fn().mockResolvedValue([]), consultarGuardadores: jest.fn().mockResolvedValue([]) };
     const favorecido = { exigirApto: jest.fn() };
     return { repository, favorecido, service: new ConsultaPendentesService(repository as any, favorecido as any) };
   }
@@ -30,6 +30,13 @@ describe('ConsultaPendentesService', () => {
     const t = montar();
     t.favorecido.exigirApto.mockRejectedValue(new HttpException({ error: 'Este permissionário está bloqueado.' }, HttpStatus.UNPROCESSABLE_ENTITY));
     await expect(t.service.consultar({ ...PERIODO, userId: '436' }, false)).resolves.toEqual({ linhas: [], aviso: 'Este permissionário está bloqueado.' });
+  });
+
+  it('consulta os guardadores com a data de hoje e o escolhido', async () => {
+    const t = montar();
+    await t.service.consultarGuardadores({ ...PERIODO, userId: '2845' });
+    expect(t.repository.consultarGuardadores).toHaveBeenCalledWith('2026-01-01', '2026-11-27', expect.any(String), 2845);
+    expect(t.favorecido.exigirApto).toHaveBeenCalledWith(2845, 'guardadores');
   });
 
   it('recusa período invertido', async () => {
