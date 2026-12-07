@@ -123,12 +123,20 @@ export class DashboardPagamentosRepository {
         GROUP BY a.pai, op."nomeConsorcio"
         ORDER BY a.pai, count(*) DESC
       ),
+      -- Gratuidade pendente: o pagamento fica no agrupado "pai" e as ordens nas filhas.
+      alvos_gratuidade AS (
+        SELECT b.agrupado_id AS pai, b.agrupado_id AS alvo FROM base b WHERE b.pagador_id = ${PAGADOR_ID_POR_CONTA.cett}
+        UNION
+        SELECT f."ordemPagamentoAgrupadoId", f.id
+        FROM ordem_pagamento_agrupado f
+        WHERE f."ordemPagamentoAgrupadoId" IN (SELECT agrupado_id FROM base WHERE pagador_id = ${PAGADOR_ID_POR_CONTA.cett})
+      ),
       grupo_gratuidade AS (
-        SELECT DISTINCT ON (op."ordemPagamentoAgrupadoGratuidadeId") op."ordemPagamentoAgrupadoGratuidadeId" AS agrupado_id, op."nomeConsorcio" AS nome
-        FROM ordem_pagamento op
-        WHERE op."ordemPagamentoAgrupadoGratuidadeId" IN (SELECT agrupado_id FROM base WHERE pagador_id = ${PAGADOR_ID_POR_CONTA.cett})
-        GROUP BY op."ordemPagamentoAgrupadoGratuidadeId", op."nomeConsorcio"
-        ORDER BY op."ordemPagamentoAgrupadoGratuidadeId", count(*) DESC
+        SELECT DISTINCT ON (a.pai) a.pai AS agrupado_id, op."nomeConsorcio" AS nome
+        FROM alvos_gratuidade a
+        JOIN ordem_pagamento op ON op."ordemPagamentoAgrupadoGratuidadeId" = a.alvo
+        GROUP BY a.pai, op."nomeConsorcio"
+        ORDER BY a.pai, count(*) DESC
       ),
       pagamento_unico AS (
         SELECT DISTINCT u."idOrdemPagamento" AS agrupado_id
@@ -201,6 +209,10 @@ export class DashboardPagamentosRepository {
         UNION
         SELECT op."ordemPagamentoAgrupadoGratuidadeId" FROM ordem_pagamento op
         WHERE op."userId" IN (${usuarios}) AND op."ordemPagamentoAgrupadoGratuidadeId" IS NOT NULL
+        UNION
+        SELECT f."ordemPagamentoAgrupadoId" FROM ordem_pagamento_agrupado f
+        WHERE f."ordemPagamentoAgrupadoId" IS NOT NULL
+          AND f.id IN (SELECT op."ordemPagamentoAgrupadoGratuidadeId" FROM ordem_pagamento op WHERE op."userId" IN (${usuarios}))
         UNION
         SELECT x."idOrdemPagamento"::int FROM ordem_pagamento_unico x
         WHERE x."idOrdemPagamento" ~ '^[0-9]+$'
@@ -293,6 +305,10 @@ export class DashboardPagamentosRepository {
                WHERE f."ordemPagamentoAgrupadoId" = p.agrupado_id LIMIT 1))
            WHEN ${PAGADOR_ID_POR_CONTA.cett} THEN COALESCE(
              (SELECT op."userId" FROM ordem_pagamento op WHERE op."ordemPagamentoAgrupadoGratuidadeId" = p.agrupado_id AND op."userId" IS NOT NULL LIMIT 1),
+             -- Gratuidade pendente: as ordens ficam nas filhas.
+             (SELECT op."userId" FROM ordem_pagamento_agrupado f
+                JOIN ordem_pagamento op ON op."ordemPagamentoAgrupadoGratuidadeId" = f.id
+               WHERE f."ordemPagamentoAgrupadoId" = p.agrupado_id AND op."userId" IS NOT NULL LIMIT 1),
              (SELECT u2.id FROM "user" u2 WHERE u2."cpfCnpj" = (SELECT x."operadoraCpfCnpj" FROM ordem_pagamento_unico x WHERE x."idOrdemPagamento" = p.agrupado_id::text LIMIT 1) LIMIT 1))
          END)`;
   }
@@ -355,6 +371,11 @@ export class DashboardPagamentosRepository {
          SELECT op."dataOrdem"::date, op."valorGratuidade"
            FROM ordem_pagamento op
           WHERE p.pagador_id = ${cett} AND op."ordemPagamentoAgrupadoGratuidadeId" = p.agrupado_id
+         UNION ALL
+         SELECT op."dataOrdem"::date, op."valorGratuidade"
+           FROM ordem_pagamento_agrupado f
+           JOIN ordem_pagamento op ON op."ordemPagamentoAgrupadoGratuidadeId" = f.id
+          WHERE p.pagador_id = ${cett} AND f."ordemPagamentoAgrupadoId" = p.agrupado_id
          UNION ALL
          SELECT NULLIF(x."dataOrdem", '')::date, x."valorTotalTransacaoLiquido"
            FROM ordem_pagamento_unico x
