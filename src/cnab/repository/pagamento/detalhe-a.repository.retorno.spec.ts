@@ -18,6 +18,15 @@ describe('DetalheARepository.getDetalheARetorno', () => {
     expect(params).toEqual(['12345678901', 10, new Date('2026-10-16'), null]);
   });
 
+  it('casa a gratuidade PENDENTE: remessa no pai, ordens nas filhas pela coluna de gratuidade', async () => {
+    const [sql] = await executar('000600071083');
+    const ramo = sql.split('union').find((r: string) => r.includes('op."ordemPagamentoAgrupadoGratuidadeId" = filha.id'));
+    expect(ramo).toContain('filha."ordemPagamentoAgrupadoId" = opa.id');
+    expect(ramo).toContain('oph."statusRemessa" in (1, 2)');
+    expect(ramo).toContain('da."valorLancamento" = $2');
+    expect(ramo).toContain('pg.id = opa."pagadorId"');
+  });
+
   it('casa o pagamento único (conta CETT) pela ordem_pagamento_unico, com o CPF/CNPJ da própria ordem única', async () => {
     const [sql, params] = await executar();
     expect(sql).toContain('ordem_pagamento_unico opu on opu."idOrdemPagamento" = opa.id::text');
