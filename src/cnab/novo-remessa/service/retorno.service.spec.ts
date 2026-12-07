@@ -20,10 +20,11 @@ beforeAll(() => {
 });
 
 /** Monta o objeto que o parser produziria para um registro do retorno. */
-function makeRegistro(ocorrenciaDetalheA: string, cpf = '55032451720', valor = 4497.6) {
+function makeRegistro(ocorrenciaDetalheA: string, cpf = '55032451720', valor = 4497.6, numeroDocumentoEmpresa = 1) {
   return {
     detalheA: {
       ocorrencias: { value: ocorrenciaDetalheA.padEnd(10, ' ') },
+      numeroDocumentoEmpresa: { convertedValue: numeroDocumentoEmpresa },
       valorLancamento: { convertedValue: valor },
       dataVencimento: { convertedValue: new Date('2026-01-01') },
       codigoBancoDestino: { convertedValue: '104' },
@@ -267,6 +268,23 @@ describe('RetornoService', () => {
       expect(opaService.saveStatusHistorico).not.toHaveBeenCalled();
       expect(CustomLogger.prototype.warn).toHaveBeenCalledWith(expect.stringContaining('sem detalheA correspondente'));
       expect(sftpService.moveToBackup).toHaveBeenCalledWith('retorno.ret', SftpBackupFolder.RetornoSuccess, 'RAW');
+    });
+
+    it('rejeição devolvida no lote de outra conta (CETT) => busca o pagamento também pelo número do documento enviado', async () => {
+      // Retorno real smtr_prefeiturarj_21102026_150623.ret: a Caixa devolveu as rejeições da remessa NSA 1268 (conta
+      // rotativo) em lotes com a conta CETT; só o número do documento identifica o pagamento.
+      const loteCett = makeLote('00', [makeRegistro('ANHO', '12345678901', 592.2, 318986)]);
+      loteCett.headerLote.numeroConta = { value: '000600071083' };
+      parseMock.mockReturnValue({ lotes: [loteCett] });
+      detalheAService.getDetalheARetorno.mockResolvedValue([{ id: 368932 } as any]);
+      opaService.getHistorico.mockResolvedValue([makeHistorico(608745, StatusRemessaEnum.PreparadoParaEnvio)]);
+
+      await service.salvarRetorno(cnab);
+
+      expect(detalheAService.getDetalheARetorno).toHaveBeenCalledWith(
+        '12345678901', 592.2, new Date('2026-01-01'), '000600071083', 318986);
+      expect(opaService.saveStatusHistorico).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 608745, motivoStatusRemessa: 'ANHO' }), StatusRemessaEnum.NaoEfetivado);
     });
 
     it('erro no processamento => loga error e move para o backup de falha', async () => {

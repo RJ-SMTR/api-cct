@@ -72,6 +72,9 @@ export class RetornoService {
                         registro.detalheA.valorLancamento.convertedValue,
                         registro.detalheA.dataVencimento.convertedValue,
                         contaPagador || undefined,
+                        // A Caixa devolve rejeições (ex.: ANHO, AL, AR) em lotes da conta CETT mesmo quando a remessa saiu
+                        // de outra conta; o número do documento que enviamos identifica o pagamento nesses casos.
+                        registro.detalheA.numeroDocumentoEmpresa?.convertedValue,
                     )
                     this.logger.debug(`Banco: ${registro.detalheA.codigoBancoDestino.convertedValue}
                          - agencia: ${registro.detalheA.codigoAgenciaDestino.convertedValue}
