@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Request, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, Request, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Roles } from 'src/roles/roles.decorator';
@@ -8,9 +8,11 @@ import { parseFimDoDia, parseInicioDoDia } from 'src/utils/date-utils';
 import { IRequest } from 'src/utils/interfaces/request.interface';
 import { ParseNumberPipe } from 'src/utils/pipes/parse-number.pipe';
 import { PagamentoConsorcioEnviarBancoDto } from '../dto/pagamento-consorcio-enviar-banco.dto';
-import { PagamentoConsorcioPrepararDto } from '../dto/pagamento-consorcio-preparar.dto';
+import { PagamentoPendentePrepararDto } from '../dto/pagamento-pendente-preparar.dto';
 import { PagamentoConsorcioValorBiDto } from '../dto/pagamento-consorcio-valor-bi.dto';
 import { PagamentoPendenteGratuidadeService } from '../service/pagamento-pendente-gratuidade.service';
+import { PagamentoPendenteConsultaDto } from '../dto/pagamento-pendente-consulta.dto';
+import { ConsultaPendentesService } from '../service/consulta-pendentes.service';
 
 /** Pendências de permissionários com a opção "Gratuidade": mesmos passos, pagos pelo pagador CETT. */
 @ApiTags('PagamentoPendenteGratuidade')
@@ -19,12 +21,19 @@ import { PagamentoPendenteGratuidadeService } from '../service/pagamento-pendent
 @UseGuards(AuthGuard('jwt'), RolesGuard)
 @ApiBearerAuth()
 export class PagamentoPendenteGratuidadeController {
-  constructor(private readonly service: PagamentoPendenteGratuidadeService) {}
+  constructor(private readonly service: PagamentoPendenteGratuidadeService, private readonly consultaService: ConsultaPendentesService) {}
+
+  /** O que o preparo agruparia, sem gravar nada. */
+  @Get('consulta')
+  @HttpCode(HttpStatus.OK)
+  async consulta(@Query() dto: PagamentoPendenteConsultaDto) {
+    return this.consultaService.consultar(dto, true);
+  }
 
   @Post('preparar')
   @HttpCode(HttpStatus.OK)
-  preparar(@Body() dto: PagamentoConsorcioPrepararDto) {
-    this.service.iniciarPreparacao(parseInicioDoDia(dto.dataInicio.slice(0, 10)), parseFimDoDia(dto.dataFim.slice(0, 10)));
+  preparar(@Body() dto: PagamentoPendentePrepararDto) {
+    this.service.iniciarPreparacao(parseInicioDoDia(dto.dataInicio.slice(0, 10)), parseFimDoDia(dto.dataFim.slice(0, 10)), dto.userId);
     return { iniciado: true };
   }
 

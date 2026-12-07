@@ -66,7 +66,7 @@ export class PagamentoPendenteRepository {
       )`;
   }
 
-  async listarPreparados(tipo: TipoPendente, dataPagamento: Date): Promise<IPagamentoPendentePreparado[]> {
+  async listarPreparados(tipo: TipoPendente, dataPagamento: Date, userId?: number): Promise<IPagamentoPendentePreparado[]> {
     return this.dataSource.query(
       `WITH ${this.ctePais(tipo)}
        SELECT DISTINCT da.id AS "detalheAId", p.grupo AS "nomeConsorcio", u."fullName" AS "nomeUsuario",
@@ -75,9 +75,9 @@ export class PagamentoPendenteRepository {
          JOIN ordem_pagamento_agrupado_historico oph ON oph."ordemPagamentoAgrupadoId" = p.opa_id
          JOIN detalhe_a da ON da."ordemPagamentoAgrupadoHistoricoId" = oph.id
          LEFT JOIN "user" u ON u.id = p.user_id
-        WHERE oph."statusRemessa" IN ($3, $4)
+        WHERE oph."statusRemessa" IN ($3, $4) AND ($5::int IS NULL OR p.user_id = $5::int)
         ORDER BY "nomeConsorcio", "nomeUsuario"`,
-      [formatDateISODate(dataPagamento), MODAIS_PENDENTES, StatusRemessaEnum.Criado, StatusRemessaEnum.PreparadoParaEnvio],
+      [formatDateISODate(dataPagamento), MODAIS_PENDENTES, StatusRemessaEnum.Criado, StatusRemessaEnum.PreparadoParaEnvio, userId ?? null],
     );
   }
 

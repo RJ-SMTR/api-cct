@@ -14,7 +14,7 @@ function montar(aberta = { arquivos: 0, pendentes: 0, outros: 0 }) {
   const users = { findOne: jest.fn().mockResolvedValue({ password: bcrypt.hashSync('segredo-de-teste', 4) }) };
   const detalheA = { getOne: jest.fn().mockResolvedValue({ valorLancamento: 10 }), save: jest.fn() };
   const auditoria = { registrarAuditoria: jest.fn() };
-  const service = new PagamentoPendenteGratuidadeService(repository as any, remessa as any, pagador as any, users as any, detalheA as any, auditoria as any);
+  const service = new PagamentoPendenteGratuidadeService(repository as any, remessa as any, pagador as any, users as any, detalheA as any, auditoria as any, { exigirApto: jest.fn() } as any);
   return { service, repository, remessa, detalheA };
 }
 
@@ -25,7 +25,7 @@ describe('PagamentoPendenteGratuidadeService', () => {
   it('agrupa com o pagador CETT e prepara o remessa de gratuidade', async () => {
     const { service, repository, remessa } = montar();
     await service.prepararPagamentos(INICIO, FIM);
-    expect(repository.agrupar).toHaveBeenCalledWith('2026-11-01', '2026-11-30', expect.any(String), 2);
+    expect(repository.agrupar).toHaveBeenCalledWith('2026-11-01', '2026-11-30', expect.any(String), 2, undefined);
     const args = remessa.prepararRemessa.mock.calls[0];
     expect(args[3]).toEqual(['STPC', 'STPL', 'TEC']);
     expect(args[7]).toBe(true);
