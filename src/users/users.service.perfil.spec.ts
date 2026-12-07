@@ -21,7 +21,7 @@ describe('UsersService.update: edição de cadastro de terceiros', () => {
 
   beforeEach(() => {
     repositorio = {
-      findOne: jest.fn(async ({ where: { id } }) => (id in perfis ? { id, role: { id: perfis[id] } } : null)),
+      findOne: jest.fn(({ where: { id } }) => Promise.resolve(id in perfis ? { id, role: { id: perfis[id] } } : null)),
       update: jest.fn().mockResolvedValue({}),
     };
     service = new UsersService(repositorio, {} as any);
@@ -89,7 +89,7 @@ describe('UsersService.update: troca de perfil', () => {
 
   beforeEach(() => {
     repositorio = {
-      findOne: jest.fn(async ({ where: { id } }) => (id in perfis ? { id, role: { id: perfis[id] } } : null)),
+      findOne: jest.fn(({ where: { id } }) => Promise.resolve(id in perfis ? { id, role: { id: perfis[id] } } : null)),
       update: jest.fn().mockResolvedValue({}),
     };
     service = new UsersService(repositorio, {} as any);
