@@ -23,6 +23,9 @@ function montar(aberta = { arquivos: 0, pagamentosUnicos: 0, outrosPagamentos: 0
   return { service, repository, remessa };
 }
 
+// O CustomLogger usa este valor para o horário; no app quem o define é o main.ts.
+(global as any).__localTzOffset = (global as any).__localTzOffset ?? 0;
+
 describe('PagamentoUnicoService', () => {
   it('prepara: agrupa com o pagador CETT e prepara o remessa de pagamento único', async () => {
     const { service, repository, remessa } = montar();

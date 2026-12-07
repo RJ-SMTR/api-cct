@@ -2,6 +2,9 @@ import { HttpException, HttpStatus } from '@nestjs/common';
 import { HeaderName } from 'src/cnab/enums/pagamento/header-arquivo-status.enum';
 import { PagamentoPendenteService } from './pagamento-pendente.service';
 
+// O CustomLogger usa este valor para o horário; no app quem o define é o main.ts.
+(global as any).__localTzOffset = (global as any).__localTzOffset ?? 0;
+
 /** Preparo de pendências de um permissionário só. */
 describe('PagamentoPendenteService: preparo individual', () => {
   const INICIO = new Date('2026-01-01T00:00:00.000Z');

@@ -219,6 +219,11 @@ export class DetalheARepository {
              inner join public."user" uu on uu.id = og."userId"`),
       casar(`inner join ordem_pagamento op on op."ordemPagamentoAgrupadoGratuidadeId" = opa.id
              inner join public."user" uu on uu.id = op."userId"`),
+      // Gratuidade PENDENTE: a remessa fica no pai e as ordens nas filhas, ligadas pela coluna de gratuidade. Sem este ramo
+      // o banco pagava e o histórico ficava "Preparado para envio" (remessa NSA 1340, 04/12/2026).
+      casar(`inner join ordem_pagamento_agrupado filha on filha."ordemPagamentoAgrupadoId" = opa.id
+             inner join ordem_pagamento op on op."ordemPagamentoAgrupadoGratuidadeId" = filha.id
+             inner join public."user" uu on uu.id = op."userId"`),
       casar(`inner join ordem_pagamento_unico opu on opu."idOrdemPagamento" = opa.id::text`, 'opu."operadoraCpfCnpj"'),
     ].join('\n      union\n');
 

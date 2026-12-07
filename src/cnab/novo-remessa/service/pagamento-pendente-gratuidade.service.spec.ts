@@ -21,6 +21,9 @@ function montar(aberta = { arquivos: 0, pendentes: 0, outros: 0 }) {
 const INICIO = new Date('2026-11-01T00:00:00.000Z');
 const FIM = new Date('2026-11-30T23:59:59.999Z');
 
+// O CustomLogger usa este valor para o horário; no app quem o define é o main.ts.
+(global as any).__localTzOffset = (global as any).__localTzOffset ?? 0;
+
 describe('PagamentoPendenteGratuidadeService', () => {
   it('agrupa com o pagador CETT e prepara o remessa de gratuidade', async () => {
     const { service, repository, remessa } = montar();
