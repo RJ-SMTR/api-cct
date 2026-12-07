@@ -187,6 +187,7 @@ export class DetalheARepository {
     //  ordem "pai" de pendente (a ordem fica nas OPAs "filhas")}
     // + a remessa de gratuidade (conta CETT), cujas ordens apontam para a OPA por
     // "ordemPagamentoAgrupadoGratuidadeId" (e nao por "ordemPagamentoAgrupadoId").
+    // + a gratuidade PENDENTE: a remessa fica na OPA pai e as ordens de gratuidade nas OPAs filhas.
     // + o PAGAMENTO UNICO (conta CETT): as ordens ficam em ordem_pagamento_unico, ligadas a OPA por "idOrdemPagamento" (texto)
     // e o operador nem sempre e usuario, entao o CPF/CNPJ vem da propria ordem unica. Sem este ramo o retorno do banco era
     // lido, nao casava com nenhum pagamento e o arquivo ia para o backup de sucesso sem baixar nada (remessa 1108, 05/10/2026).
