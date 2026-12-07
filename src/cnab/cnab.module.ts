@@ -100,6 +100,7 @@ import { PagamentoModalService } from './novo-remessa/service/pagamento-modal.se
 import { PagamentoModalController } from './novo-remessa/controller/pagamento-modal.controller';
 import { PagamentoPendenteGratuidadeController } from './novo-remessa/controller/pagamento-pendente-gratuidade.controller';
 import { PagamentoPendenteGratuidadeRepository } from './novo-remessa/repository/pagamento-pendente-gratuidade.repository';
+import { FavorecidoPendenteRepository } from './novo-remessa/repository/favorecido-pendente.repository';
 import { PagamentoPendenteGratuidadeService } from './novo-remessa/service/pagamento-pendente-gratuidade.service';
 import { PagamentoUnicoController } from './novo-remessa/controller/pagamento-unico.controller';
 import { PagamentoUnicoRepository } from './novo-remessa/repository/pagamento-unico.repository';
@@ -226,6 +227,7 @@ import { DashboardPagamentosRepository } from './novo-remessa/repository/dashboa
     PagamentoUnicoRepository,
     PagamentoUnicoService,
     PagamentoPendenteGratuidadeRepository,
+    FavorecidoPendenteRepository,
     PagamentoPendenteGratuidadeService
   ],
   exports: [

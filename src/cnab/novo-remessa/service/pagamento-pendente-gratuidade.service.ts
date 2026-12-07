@@ -12,6 +12,7 @@ import { IDetalhamentoPorDia, ILimparPreparoResult, PagamentoConsorcioRepository
 import { PagamentoPendenteGratuidadeRepository } from '../repository/pagamento-pendente-gratuidade.repository';
 import { IPagamentoPendentePreparado, MODAIS_PENDENTES } from '../repository/pagamento-pendente.repository';
 import { RemessaService } from './remessa.service';
+import { FavorecidoPendenteRepository } from '../repository/favorecido-pendente.repository';
 
 /**
  * Pendências de gratuidade dos permissionários (STPC/STPL/TEC), pagas pelo pagador CETT em um arquivo próprio
@@ -31,13 +32,14 @@ export class PagamentoPendenteGratuidadeService {
     private usersService: UsersService,
     private detalheARepository: DetalheARepository,
     private auditoriaRepository: PagamentoConsorcioRepository,
+    private favorecidoRepository: FavorecidoPendenteRepository,
   ) {}
 
   /**
    * Dispara o preparo em segundo plano: um período grande leva minutos, mais do que a requisição aguenta. A tela
    * acompanha por `getStatusPreparacao`.
    */
-  iniciarPreparacao(dataInicio: Date, dataFim: Date): void {
+  iniciarPreparacao(dataInicio: Date, dataFim: Date, userId?: number): void {
     if (!(dataInicio <= dataFim)) {
       throw new HttpException({ error: 'Informe um período válido.' }, HttpStatus.BAD_REQUEST);
     }
@@ -46,7 +48,7 @@ export class PagamentoPendenteGratuidadeService {
     }
     this.preparando = true;
     this.erroPreparacao = null;
-    this.prepararPagamentos(dataInicio, dataFim)
+    this.prepararPagamentos(dataInicio, dataFim, userId)
       .catch((error) => {
         this.erroPreparacao = error?.response?.error ?? error?.message ?? 'Erro desconhecido ao preparar a gratuidade pendente.';
         this.logger.error(`Erro ao preparar gratuidade pendente: ${this.erroPreparacao}`, error?.stack);
@@ -61,11 +63,14 @@ export class PagamentoPendenteGratuidadeService {
   }
 
   /** Agrupa a gratuidade pendente do período e prepara o remessa, sem gerar o TXT nem enviar. */
-  async prepararPagamentos(dataInicio: Date, dataFim: Date): Promise<IPagamentoPendentePreparado[]> {
+  async prepararPagamentos(dataInicio: Date, dataFim: Date, userId?: number): Promise<IPagamentoPendentePreparado[]> {
     if (!(dataInicio <= dataFim)) {
       throw new HttpException({ error: 'Informe um período válido.' }, HttpStatus.BAD_REQUEST);
     }
     return this.exclusivo(async () => {
+      if (userId) {
+        await this.favorecidoRepository.exigirApto(userId);
+      }
       const aberta = await this.repository.consultarRemessaAberta();
       if (aberta.arquivos > 0) {
         throw new HttpException(
@@ -80,6 +85,7 @@ export class PagamentoPendenteGratuidadeService {
         formatDateISODate(dataFim),
         formatDateISODate(dataPagamento),
         pagador.id,
+        userId,
       );
       this.logger.log(
         `Gratuidade pendente: ${agrupado.favorecidos} favorecido(s), ${agrupado.ordensNovas} ordem(ns) nova(s), ` +
@@ -92,7 +98,7 @@ export class PagamentoPendenteGratuidadeService {
         MODAIS_PENDENTES,
         false,
         false,
-        undefined,
+        userId ? [String(userId)] : undefined,
         true,
         HeaderName.GRATUIDADE_PENDENTE,
       );

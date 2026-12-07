@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpException, HttpStatus, Param, Patch, Post, Request, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpException, HttpStatus, Param, Patch, Post, Query, Request, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Roles } from 'src/roles/roles.decorator';
@@ -8,7 +8,7 @@ import { ParseNumberPipe } from 'src/utils/pipes/parse-number.pipe';
 import { IRequest } from 'src/utils/interfaces/request.interface';
 import { parseFimDoDia, parseInicioDoDia } from 'src/utils/date-utils';
 import { PagamentoPendenteService, TIPOS_PENDENTE, TipoPendente } from '../service/pagamento-pendente.service';
-import { PagamentoConsorcioPrepararDto } from '../dto/pagamento-consorcio-preparar.dto';
+import { PagamentoPendentePrepararDto } from '../dto/pagamento-pendente-preparar.dto';
 import { PagamentoConsorcioValorBiDto } from '../dto/pagamento-consorcio-valor-bi.dto';
 import { PagamentoConsorcioEnviarBancoDto } from '../dto/pagamento-consorcio-enviar-banco.dto';
 
@@ -30,8 +30,18 @@ export class PagamentoPendenteController {
 
   @Post('preparar')
   @HttpCode(HttpStatus.OK)
-  async preparar(@Param('tipo') tipo: string, @Body() dto: PagamentoConsorcioPrepararDto) {
-    return this.service.prepararPagamentos(tipoValido(tipo), parseInicioDoDia(dto.dataInicio), parseFimDoDia(dto.dataFim));
+  async preparar(@Param('tipo') tipo: string, @Body() dto: PagamentoPendentePrepararDto) {
+    return this.service.prepararPagamentos(tipoValido(tipo), parseInicioDoDia(dto.dataInicio), parseFimDoDia(dto.dataFim), dto.userId);
+  }
+
+  /** Permissionários para o preparo individual. */
+  @Get('favorecidos')
+  @HttpCode(HttpStatus.OK)
+  async favorecidos(@Param('tipo') tipo: string, @Query('busca') busca: string) {
+    if (tipoValido(tipo) !== 'permissionarios') {
+      throw new HttpException({ error: 'O preparo individual vale só para permissionários.' }, HttpStatus.NOT_FOUND);
+    }
+    return this.service.buscarFavorecidos(busca);
   }
 
   @Get('preparados')

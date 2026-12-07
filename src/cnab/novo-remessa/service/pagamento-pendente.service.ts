@@ -5,9 +5,10 @@ import { CustomLogger } from 'src/utils/custom-logger';
 import { getInicioDoDiaBrasilia } from 'src/utils/date-utils';
 import { DetalheAValorLancamentoAuditoria } from 'src/cnab/entity/pagamento/detalhe-a-valor-lancamento-auditoria.entity';
 import { DetalheARepository } from 'src/cnab/repository/pagamento/detalhe-a.repository';
-import { HeaderName } from 'src/cnab/enums/pagamento/header-arquivo-status.enum';
+import { HeaderArquivoStatus, HeaderName } from 'src/cnab/enums/pagamento/header-arquivo-status.enum';
 import { ICnabInfo } from 'src/cnab/cnab.service';
 import { RemessaService } from './remessa.service';
+import { FavorecidoPendenteRepository, IFavorecidoPendente } from '../repository/favorecido-pendente.repository';
 import { OrdemPagamentoAgrupadoService } from './ordem-pagamento-agrupado.service';
 import { IDetalhamentoPorDia, ILimparPreparoResult, PagamentoConsorcioRepository } from '../repository/pagamento-consorcio.repository';
 import { IPagamentoPendentePreparado, MODAIS_PENDENTES, PagamentoPendenteRepository, TipoPendente } from '../repository/pagamento-pendente.repository';
@@ -34,6 +35,7 @@ export class PagamentoPendenteService {
     private auditoriaRepository: PagamentoConsorcioRepository,
     private usersService: UsersService,
     private ordemPagamentoAgrupadoService: OrdemPagamentoAgrupadoService,
+    private favorecidoRepository: FavorecidoPendenteRepository,
   ) {}
 
   private headerName(tipo: TipoPendente) {
@@ -68,12 +70,26 @@ export class PagamentoPendenteService {
   /**
    * Agrupa os pendentes do período (as procedures criam o agrupamento "pai" do dia) e prepara o remessa
    * (HeaderArquivo/HeaderLote/DetalheA/DetalheB), sem gerar o TXT nem enviar ao banco.
+   * Com `userId`, só as pendências desse permissionário, em um arquivo que contém apenas ele.
    */
-  async prepararPagamentos(tipo: TipoPendente, dataInicio: Date, dataFim: Date): Promise<IPagamentoPendentePreparado[]> {
+  async prepararPagamentos(tipo: TipoPendente, dataInicio: Date, dataFim: Date, userId?: number): Promise<IPagamentoPendentePreparado[]> {
+    if (userId && tipo !== 'permissionarios') {
+      throw new HttpException({ error: 'O preparo individual vale só para permissionários.' }, HttpStatus.BAD_REQUEST);
+    }
     return this.exclusivo(tipo, 'preparar', async () => {
+      const idsFavorecidos = userId ? [String(userId)] : undefined;
+      if (userId) {
+        await this.favorecidoRepository.exigirApto(userId);
+        if (await this.favorecidoRepository.temRemessaAberta(HeaderArquivoStatus._2_remessaGerado, this.headerName(tipo))) {
+          throw new HttpException(
+            { error: 'Já existe uma remessa preparada e não enviada (Modais ou Pendentes). Envie ou limpe o preparo antes de preparar um permissionário.' },
+            HttpStatus.CONFLICT,
+          );
+        }
+      }
       const dataPagamento = getInicioDoDiaBrasilia();
       if (tipo === 'permissionarios') {
-        await this.ordemPagamentoAgrupadoService.prepararPagamentoAgrupadosPendentes(dataInicio, dataFim, dataPagamento, 'contaBilhetagem');
+        await this.ordemPagamentoAgrupadoService.prepararPagamentoAgrupadosPendentes(dataInicio, dataFim, dataPagamento, 'contaBilhetagem', idsFavorecidos);
       } else {
         await this.ordemPagamentoAgrupadoService.prepararPagamentoAgrupadosGuardadorPendentes(dataInicio, dataFim, dataPagamento, 'contaRotativo');
       }
@@ -87,9 +103,14 @@ export class PagamentoPendenteService {
         tipo === 'permissionarios' ? MODAIS_PENDENTES : [],
         false,
         true,
+        idsFavorecidos,
       );
-      return this.pendenteRepository.listarPreparados(tipo, dataPagamento);
+      return this.pendenteRepository.listarPreparados(tipo, dataPagamento, userId);
     });
+  }
+
+  async buscarFavorecidos(busca: string): Promise<IFavorecidoPendente[]> {
+    return this.favorecidoRepository.buscar(busca);
   }
 
   async listarPreparados(tipo: TipoPendente): Promise<IPagamentoPendentePreparado[]> {
