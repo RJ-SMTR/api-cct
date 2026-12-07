@@ -11,6 +11,8 @@ import { PagamentoPendenteService, TIPOS_PENDENTE, TipoPendente } from '../servi
 import { PagamentoPendentePrepararDto } from '../dto/pagamento-pendente-preparar.dto';
 import { PagamentoConsorcioValorBiDto } from '../dto/pagamento-consorcio-valor-bi.dto';
 import { PagamentoConsorcioEnviarBancoDto } from '../dto/pagamento-consorcio-enviar-banco.dto';
+import { PagamentoPendenteConsultaDto } from '../dto/pagamento-pendente-consulta.dto';
+import { ConsultaPendentesService } from '../service/consulta-pendentes.service';
 
 const tipoValido = (tipo: string): TipoPendente => {
   if (!TIPOS_PENDENTE.includes(tipo as TipoPendente)) {
@@ -26,7 +28,17 @@ const tipoValido = (tipo: string): TipoPendente => {
 @UseGuards(AuthGuard('jwt'), RolesGuard)
 @ApiBearerAuth()
 export class PagamentoPendenteController {
-  constructor(private readonly service: PagamentoPendenteService) {}
+  constructor(private readonly service: PagamentoPendenteService, private readonly consultaService: ConsultaPendentesService) {}
+
+  /** O que o preparo agruparia, sem gravar nada. */
+  @Get('consulta')
+  @HttpCode(HttpStatus.OK)
+  async consulta(@Param('tipo') tipo: string, @Query() dto: PagamentoPendenteConsultaDto) {
+    if (tipoValido(tipo) !== 'permissionarios') {
+      throw new HttpException({ error: 'A consulta vale só para permissionários.' }, HttpStatus.NOT_FOUND);
+    }
+    return this.consultaService.consultar(dto, false);
+  }
 
   @Post('preparar')
   @HttpCode(HttpStatus.OK)

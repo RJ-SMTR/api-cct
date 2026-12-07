@@ -17,6 +17,7 @@
     "src/auditoria/ordem-sync.utils.spec.ts",
     "src/auth-licensee/auth-licensee.service.spec.ts",
     "src/auth/auth.service.spec.ts",
+    "src/cnab/novo-remessa/service/consulta-pendentes.service.spec.ts",
     "src/cnab/novo-remessa/repository/dashboard-pagamentos.repository.conta.spec.ts",
     "src/cnab/novo-remessa/repository/ordem-pagamento-pendentes.spec.ts",
     "src/cnab/novo-remessa/repository/ordem-pagamento.repository.antifraude.spec.ts",
