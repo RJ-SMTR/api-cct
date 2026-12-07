@@ -1,10 +1,11 @@
-import { Controller, Get, HttpCode, HttpStatus, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Put, Query, Request, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Roles } from 'src/roles/roles.decorator';
 import { RoleEnum } from 'src/roles/roles.enum';
 import { RolesGuard } from 'src/roles/roles.guard';
-import { DashboardPagamentosDetalheQueryDto, DashboardPagamentosResumoQueryDto, ProximoPagamentoQueryDto } from '../dto/dashboard-pagamentos.dto';
+import { IRequest } from 'src/utils/interfaces/request.interface';
+import { DashboardPagamentosDetalheQueryDto, DashboardPagamentosResumoQueryDto, DescontoGrupoPagamentoDto, ProximoPagamentoQueryDto } from '../dto/dashboard-pagamentos.dto';
 import { DashboardPagamentosService } from '../service/dashboard-pagamentos.service';
 import { ProximoPagamentoService } from '../service/proximo-pagamento.service';
 
@@ -57,5 +58,16 @@ export class DashboardPagamentosController {
   @HttpCode(HttpStatus.OK)
   async proximoPagamento(@Query() query: ProximoPagamentoQueryDto) {
     return this.proximoPagamentoService.proximoPagamento({ data: query.data, hoje: query.hoje });
+  }
+
+  /** Grava o desconto de um consórcio/modal a partir do ciclo de `data` (histórico) e devolve o ciclo recalculado. */
+  @Put('proximo-pagamento/desconto')
+  @Roles(RoleEnum.master, RoleEnum.admin)
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  async salvarDesconto(@Body() body: DescontoGrupoPagamentoDto, @Request() request: IRequest) {
+    const usuarioId = Number(request.user?.id);
+    return this.proximoPagamentoService.salvarDesconto(body, Number.isFinite(usuarioId) && usuarioId > 0 ? usuarioId : null);
   }
 }

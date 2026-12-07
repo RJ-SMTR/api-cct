@@ -2,13 +2,22 @@ import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { CicloPagamento } from 'src/antifraud/ciclo-pagamento';
 import { ProximoPagamentoRepository } from '../repository/proximo-pagamento.repository';
 import { PAGADOR_ID_POR_CONTA } from './dashboard-pagamentos.utils';
-import { CONTAS_PROXIMO_PAGAMENTO, ContaProximoPagamentoResposta, SituacaoPagamentoCiclo, cicloDoDia, ciclosCandidatos, escolherCiclo, hojeEmBrasilia, montarContas, somarDias } from './proximo-pagamento.utils';
+import { CONTAS_PROXIMO_PAGAMENTO, ContaProximoPagamento, ContaProximoPagamentoResposta, SituacaoPagamentoCiclo, cicloDoDia, ciclosCandidatos, escolherCiclo, hojeEmBrasilia, montarContas, percentualDoValorFinal, somarDias } from './proximo-pagamento.utils';
 
 export interface ProximoPagamentoFiltro {
   /** Any day of the wanted cycle (`YYYY-MM-DD`). */
   data?: string;
   /** Client's today (`YYYY-MM-DD`), used only without `data` to pick the pending payment. Default: Brasília. */
   hoje?: string;
+}
+
+export interface SalvarDescontoEntrada {
+  /** Any day of the cycle being edited (`YYYY-MM-DD`): the discount applies from this cycle on. */
+  data: string;
+  conta: ContaProximoPagamento;
+  grupo: string;
+  /** Final amount of the group in this cycle, after the discount (R$). */
+  valorFinal: number;
 }
 
 export interface ProximoPagamentoResposta {
@@ -44,7 +53,11 @@ export class ProximoPagamentoService {
 
     const { ciclo, situacao } = await this.escolher(filtro);
     const filtroCiclo = { dataInicio: ciclo.dataInicio, dataFim: ciclo.dataFim };
-    const [linhas, pagadores] = await Promise.all([this.proximoPagamentoRepository.valoresDoCiclo(filtroCiclo), this.proximoPagamentoRepository.pagadores(CONTAS_PROXIMO_PAGAMENTO.map((conta) => PAGADOR_ID_POR_CONTA[conta]))]);
+    const [linhas, pagadores, descontos] = await Promise.all([
+      this.proximoPagamentoRepository.valoresDoCiclo(filtroCiclo),
+      this.proximoPagamentoRepository.pagadores(CONTAS_PROXIMO_PAGAMENTO.map((conta) => PAGADOR_ID_POR_CONTA[conta])),
+      this.proximoPagamentoRepository.descontosVigentes(ciclo.dataInicio),
+    ]);
 
     return {
       ciclo: filtroCiclo,
@@ -54,9 +67,44 @@ export class ProximoPagamentoService {
       remetido: situacao.remetido,
       cicloAnterior: somarDias(ciclo.dataInicio, -1),
       cicloSeguinte: somarDias(ciclo.dataFim, 1),
-      contas: montarContas(linhas, pagadores),
+      contas: montarContas(linhas, pagadores, descontos),
       geradoEm: new Date().toISOString(),
     };
+  }
+
+  /**
+   * Saves the discount of a group from the cycle of `data` on. The percent is derived on the server from the group's
+   * total in that cycle, so it gives back exactly `valorFinal`; later cycles get the same percent.
+   * Returns the cycle recomputed with the new discount.
+   */
+  async salvarDesconto(entrada: SalvarDescontoEntrada, usuarioId: number | null): Promise<ProximoPagamentoResposta> {
+    validarData(entrada.data, 'data');
+    const ciclo = cicloDoDia(entrada.data);
+    const linhas = await this.proximoPagamentoRepository.valoresDoCiclo({ dataInicio: ciclo.dataInicio, dataFim: ciclo.dataFim });
+    const grupo = montarContas(linhas, [])
+      .find((c) => c.conta === entrada.conta)
+      ?.grupos.find((g) => g.grupo === entrada.grupo);
+    if (!grupo) {
+      throw new HttpException({ error: `Consórcio/modal "${entrada.grupo}" não existe na conta ${entrada.conta}.` }, HttpStatus.BAD_REQUEST);
+    }
+
+    let percentual: number;
+    try {
+      percentual = percentualDoValorFinal(grupo.total, entrada.valorFinal);
+    } catch (erro) {
+      throw new HttpException({ error: (erro as Error).message }, HttpStatus.BAD_REQUEST);
+    }
+
+    await this.proximoPagamentoRepository.inserirDesconto({
+      conta: entrada.conta,
+      grupo: entrada.grupo,
+      percentual,
+      vigenteDesde: ciclo.dataInicio,
+      valorBase: grupo.total,
+      valorFinal: entrada.valorFinal,
+      usuarioId,
+    });
+    return this.proximoPagamento({ data: entrada.data });
   }
 
   /** With `data`: that day's cycle. Without: the first pending payment between the previous and the current cycle. */

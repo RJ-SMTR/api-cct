@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { CONSORCIOS_BILHETAGEM, MODAIS_BILHETAGEM, PAGADOR_ID_POR_CONTA, sqlNormalizarGrupo } from '../service/dashboard-pagamentos.utils';
-import { LinhaPagador, LinhaValorCiclo, SituacaoPagamentoCiclo } from '../service/proximo-pagamento.utils';
+import { ContaProximoPagamento, LinhaDescontoGrupo, LinhaPagador, LinhaValorCiclo, SituacaoPagamentoCiclo } from '../service/proximo-pagamento.utils';
 
 /** Payment cycle as `YYYY-MM-DD` days (inclusive). */
 export interface FiltroCiclo {
@@ -86,5 +86,36 @@ export class ProximoPagamentoRepository {
 
   async pagadores(ids: number[]): Promise<LinhaPagador[]> {
     return this.dataSource.query(`SELECT id, "nomeEmpresa", agencia, "dvAgencia", conta, "dvConta" FROM pagador WHERE id = ANY($1::int[]) ORDER BY id`, [ids]);
+  }
+
+  /** Discount valid in the cycle starting on `dataInicio`: per group, the newest row with `vigente_desde <= dataInicio`. */
+  async descontosVigentes(dataInicio: string): Promise<LinhaDescontoGrupo[]> {
+    return this.dataSource.query(
+      `SELECT DISTINCT ON (d.conta, d.grupo)
+              d.conta, d.grupo, d.percentual::text AS percentual, d.vigente_desde::text AS "vigenteDesde",
+              d.created_at AS "alteradoEm", u."fullName" AS "alteradoPor"
+         FROM desconto_grupo_pagamento d
+         LEFT JOIN "user" u ON u.id = d.created_by
+        WHERE d.vigente_desde <= $1::date
+        ORDER BY d.conta, d.grupo, d.vigente_desde DESC, d.id DESC`,
+      [dataInicio],
+    );
+  }
+
+  /** Appends a discount row (history is never updated). Percent 0 ends the discount from `vigenteDesde` on. */
+  async inserirDesconto(desconto: {
+    conta: ContaProximoPagamento;
+    grupo: string;
+    percentual: number;
+    vigenteDesde: string;
+    valorBase: number;
+    valorFinal: number;
+    usuarioId: number | null;
+  }): Promise<void> {
+    await this.dataSource.query(
+      `INSERT INTO desconto_grupo_pagamento (conta, grupo, percentual, vigente_desde, valor_base, valor_final, created_by)
+       VALUES ($1, $2, $3, $4::date, $5, $6, $7)`,
+      [desconto.conta, desconto.grupo, desconto.percentual.toFixed(12), desconto.vigenteDesde, desconto.valorBase, desconto.valorFinal, desconto.usuarioId],
+    );
   }
 }

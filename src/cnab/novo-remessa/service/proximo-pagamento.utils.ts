@@ -75,12 +75,37 @@ export interface LinhaPagador {
   dvConta: string | null;
 }
 
+/** Latest discount row of a group valid for a cycle, as returned by the database driver. */
+export interface LinhaDescontoGrupo {
+  conta: ContaProximoPagamento;
+  grupo: string;
+  percentual: string | number;
+  vigenteDesde: string;
+  alteradoEm: string | Date | null;
+  alteradoPor: string | null;
+}
+
+/** Discount applied to a group in the cycle (only when the valid percent is above zero). */
+export interface DescontoGrupo {
+  /** Percent of the group's total (0–100, up to 12 decimals). */
+  percentual: number;
+  /** Discount in R$, rounded to cents. */
+  valor: number;
+  /** First day of the cycle from which this percent applies. */
+  vigenteDesde: string;
+  alteradoEm: string | null;
+  alteradoPor: string | null;
+}
+
 export interface GrupoProximoPagamento {
   grupo: string;
   tipo: 'consorcio' | 'modal' | 'outro';
   total: number;
   agrupado: number;
   ordens: number;
+  desconto: DescontoGrupo | null;
+  /** `total` minus the discount. */
+  totalComDesconto: number;
 }
 
 export interface ContaProximoPagamentoResposta {
@@ -90,9 +115,14 @@ export interface ContaProximoPagamentoResposta {
   numeroConta: string | null;
   /** CETT: gratuidade is only grouped on the remessa day, so the amount is a forecast. */
   previsao: boolean;
+  /** Sum of the groups without discount. */
   total: number;
   agrupado: number;
   ordens: number;
+  /** Sum of the groups' discounts. */
+  desconto: number;
+  /** What the account needs: sum of the groups' `totalComDesconto`. */
+  totalComDesconto: number;
   grupos: GrupoProximoPagamento[];
 }
 
@@ -109,13 +139,36 @@ function centavos(valor: string | number | null | undefined): number {
 
 const reais = (cents: number) => cents / 100;
 
+/** Discount in cents of `percentual`% over `totalCentavos`, rounded to the nearest cent. */
+export function descontoEmCentavos(totalCentavos: number, percentual: number): number {
+  if (!(percentual > 0) || totalCentavos <= 0) return 0;
+  return Math.min(totalCentavos, Math.round((totalCentavos * percentual) / 100));
+}
+
+/** Casas decimais gravadas em `desconto_grupo_pagamento.percentual`. */
+export const CASAS_PERCENTUAL = 12;
+
+/**
+ * Percent that turns `total` into `valorFinal` (both in R$). Rounded to `CASAS_PERCENTUAL` decimals, which is enough
+ * for `descontoEmCentavos` to give back exactly `total - valorFinal` cents on any realistic total.
+ */
+export function percentualDoValorFinal(total: number, valorFinal: number): number {
+  const totalCentavos = centavos(total);
+  const finalCentavos = centavos(valorFinal);
+  if (totalCentavos <= 0) throw new Error('Grupo sem valor no ciclo: não há como calcular o desconto.');
+  if (finalCentavos < 0 || finalCentavos > totalCentavos) throw new Error('O valor final deve ficar entre zero e o valor do grupo.');
+  return Number((((totalCentavos - finalCentavos) * 100) / totalCentavos).toFixed(CASAS_PERCENTUAL));
+}
+
+const textoData = (valor: string | Date | null) => (valor === null ? null : valor instanceof Date ? valor.toISOString() : String(valor));
+
 const comDigito = (numero: string | null, digito: string | null) => (numero ? (digito ? `${numero}-${digito}` : numero) : null);
 
 /**
  * Builds the response accounts from the per-group sums: every expected group appears (zero when it has no orders),
  * largest first; the account total is the sum of its rounded groups.
  */
-export function montarContas(linhas: LinhaValorCiclo[], pagadores: LinhaPagador[]): ContaProximoPagamentoResposta[] {
+export function montarContas(linhas: LinhaValorCiclo[], pagadores: LinhaPagador[], descontos: LinhaDescontoGrupo[] = []): ContaProximoPagamentoResposta[] {
   return CONTAS_PROXIMO_PAGAMENTO.map((conta) => {
     const esperados = GRUPOS_POR_CONTA[conta].filter((g) => g.nome !== GRUPO_PAGAMENTO_UNICO);
     const daConta = linhas.filter((l) => l.conta === conta);
@@ -133,7 +186,13 @@ export function montarContas(linhas: LinhaValorCiclo[], pagadores: LinhaPagador[
           ordens: doGrupo.reduce((s, l) => s + Number(l.ordens ?? 0), 0),
         };
       })
-      .sort((a, b) => b.total - a.total || a.ordem - b.ordem);
+      .sort((a, b) => b.total - a.total || a.ordem - b.ordem)
+      .map((g) => {
+        const linhaDesconto = descontos.find((d) => d.conta === conta && d.grupo === g.grupo);
+        const percentual = Number(linhaDesconto?.percentual ?? 0);
+        const desconto = descontoEmCentavos(g.total, percentual);
+        return { ...g, linhaDesconto: percentual > 0 ? linhaDesconto : undefined, percentual, desconto };
+      });
     const pagador = pagadores.find((p) => p.id === PAGADOR_ID_POR_CONTA[conta]);
     return {
       conta,
@@ -144,12 +203,24 @@ export function montarContas(linhas: LinhaValorCiclo[], pagadores: LinhaPagador[
       total: reais(grupos.reduce((s, g) => s + g.total, 0)),
       agrupado: reais(grupos.reduce((s, g) => s + g.agrupado, 0)),
       ordens: grupos.reduce((s, g) => s + g.ordens, 0),
-      grupos: grupos.map(({ grupo, tipo, total, agrupado, ordens }) => ({
+      desconto: reais(grupos.reduce((s, g) => s + g.desconto, 0)),
+      totalComDesconto: reais(grupos.reduce((s, g) => s + g.total - g.desconto, 0)),
+      grupos: grupos.map(({ grupo, tipo, total, agrupado, ordens, linhaDesconto, percentual, desconto }) => ({
         grupo,
         tipo,
         total: reais(total),
         agrupado: reais(agrupado),
         ordens,
+        desconto: linhaDesconto
+          ? {
+              percentual,
+              valor: reais(desconto),
+              vigenteDesde: String(linhaDesconto.vigenteDesde),
+              alteradoEm: textoData(linhaDesconto.alteradoEm),
+              alteradoPor: linhaDesconto.alteradoPor,
+            }
+          : null,
+        totalComDesconto: reais(total - desconto),
       })),
     };
   });

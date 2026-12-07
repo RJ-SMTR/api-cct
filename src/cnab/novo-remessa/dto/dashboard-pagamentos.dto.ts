@@ -1,7 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 import { CONTAS, ContaDashboard, SITUACOES, SituacaoDashboard } from '../service/dashboard-pagamentos.utils';
+import { CONTAS_PROXIMO_PAGAMENTO, ContaProximoPagamento } from '../service/proximo-pagamento.utils';
 
 const DATA_ISO = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -69,4 +70,26 @@ export class ProximoPagamentoQueryDto {
   @IsOptional()
   @Matches(DATA_ISO, { message: 'hoje deve estar no formato YYYY-MM-DD' })
   hoje?: string;
+}
+
+export class DescontoGrupoPagamentoDto {
+  @ApiProperty({ description: 'Qualquer dia do ciclo editado (YYYY-MM-DD). O desconto vale a partir desse ciclo.', example: '2026-12-07' })
+  @Matches(DATA_ISO, { message: 'data deve estar no formato YYYY-MM-DD' })
+  data: string;
+
+  @ApiProperty({ enum: CONTAS_PROXIMO_PAGAMENTO, example: 'bilhetagem' })
+  @IsIn(CONTAS_PROXIMO_PAGAMENTO as readonly string[])
+  conta: ContaProximoPagamento;
+
+  @ApiProperty({ description: 'Consórcio/modal, como aparece no "Próximo pagamento"', example: 'Intersul' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  grupo: string;
+
+  @ApiProperty({ description: 'Valor final do consórcio/modal neste ciclo, já com o desconto (R$)', example: 95000 })
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2, allowNaN: false, allowInfinity: false })
+  @Min(0)
+  valorFinal: number;
 }

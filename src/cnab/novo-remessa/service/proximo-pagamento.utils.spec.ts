@@ -1,4 +1,4 @@
-import { cicloDoDia, ciclosCandidatos, escolherCiclo, hojeEmBrasilia, montarContas, somarDias } from './proximo-pagamento.utils';
+import { cicloDoDia, ciclosCandidatos, descontoEmCentavos, escolherCiclo, hojeEmBrasilia, montarContas, percentualDoValorFinal, somarDias } from './proximo-pagamento.utils';
 
 describe('proximo-pagamento.utils', () => {
   describe('hojeEmBrasilia', () => {
@@ -87,12 +87,12 @@ describe('proximo-pagamento.utils', () => {
     it('lists every expected group, largest first, with zero for groups without orders', () => {
       const [bilhetagem, cett] = montarContas(linhas, pagadores);
       expect(bilhetagem.grupos.slice(0, 3)).toEqual([
-        { grupo: 'Santa Cruz', tipo: 'consorcio', total: 5000, agrupado: 0, ordens: 2 },
-        { grupo: 'VLT', tipo: 'consorcio', total: 1000.01, agrupado: 0, ordens: 3 },
-        { grupo: 'STPC', tipo: 'modal', total: 250.1, agrupado: 250.1, ordens: 40 },
+        { grupo: 'Santa Cruz', tipo: 'consorcio', total: 5000, agrupado: 0, ordens: 2, desconto: null, totalComDesconto: 5000 },
+        { grupo: 'VLT', tipo: 'consorcio', total: 1000.01, agrupado: 0, ordens: 3, desconto: null, totalComDesconto: 1000.01 },
+        { grupo: 'STPC', tipo: 'modal', total: 250.1, agrupado: 250.1, ordens: 40, desconto: null, totalComDesconto: 250.1 },
       ]);
       expect(bilhetagem.grupos).toHaveLength(11);
-      expect(bilhetagem.grupos[3]).toEqual({ grupo: 'GTU', tipo: 'consorcio', total: 0, agrupado: 0, ordens: 0 });
+      expect(bilhetagem.grupos[3]).toEqual({ grupo: 'GTU', tipo: 'consorcio', total: 0, agrupado: 0, ordens: 0, desconto: null, totalComDesconto: 0 });
       expect(cett.grupos.map((g) => g.grupo)).toEqual(['STPL', 'STPC', 'TEC']);
     });
 
@@ -106,6 +106,60 @@ describe('proximo-pagamento.utils', () => {
       const [bilhetagem, cett] = montarContas([], []);
       expect(bilhetagem).toMatchObject({ total: 0, agrupado: 0, ordens: 0, agencia: null, numeroConta: null });
       expect(cett.total).toBe(0);
+    });
+
+    it('without discounts, what the account needs is its total', () => {
+      const [bilhetagem] = montarContas(linhas, pagadores);
+      expect(bilhetagem).toMatchObject({ total: 6250.11, desconto: 0, totalComDesconto: 6250.11 });
+    });
+
+    it('applies the valid discount of each group and sums the account from the rounded groups', () => {
+      const descontos = [
+        { conta: 'bilhetagem' as const, grupo: 'Santa Cruz', percentual: '5.000000000000', vigenteDesde: '2026-12-04', alteradoEm: new Date('2026-12-07T13:00:00.000Z'), alteradoPor: 'Fulana' },
+        { conta: 'bilhetagem' as const, grupo: 'VLT', percentual: '0.000000000000', vigenteDesde: '2026-12-04', alteradoEm: null, alteradoPor: null },
+        // Same group name in another account must not leak into Bilhetagem.
+        { conta: 'cett' as const, grupo: 'STPC', percentual: '50', vigenteDesde: '2026-12-01', alteradoEm: null, alteradoPor: null },
+      ];
+      const [bilhetagem] = montarContas(linhas, pagadores, descontos);
+      const santaCruz = bilhetagem.grupos.find((g) => g.grupo === 'Santa Cruz');
+      expect(santaCruz).toMatchObject({ total: 5000, totalComDesconto: 4750 });
+      expect(santaCruz.desconto).toEqual({ percentual: 5, valor: 250, vigenteDesde: '2026-12-04', alteradoEm: '2026-12-07T13:00:00.000Z', alteradoPor: 'Fulana' });
+      // Percent 0 ends the discount: no discount shown.
+      expect(bilhetagem.grupos.find((g) => g.grupo === 'VLT').desconto).toBeNull();
+      expect(bilhetagem.grupos.find((g) => g.grupo === 'STPC').desconto).toBeNull();
+      expect(bilhetagem).toMatchObject({ total: 6250.11, desconto: 250, totalComDesconto: 6000.11 });
+    });
+  });
+
+  describe('desconto a partir do valor final', () => {
+    it.each([
+      [4290023.18, 4075522.02],
+      [3678659.65, 3494726.67],
+      [1000.01, 950.01],
+      [0.03, 0.01],
+      [123456789.99, 0.01],
+      [5000, 5000],
+      [5000, 0],
+    ])('total %p typed as %p comes back to exactly the typed cents', (total, valorFinal) => {
+      const percentual = percentualDoValorFinal(total, valorFinal);
+      const totalCentavos = Math.round(total * 100);
+      expect(totalCentavos - descontoEmCentavos(totalCentavos, percentual)).toBe(Math.round(valorFinal * 100));
+    });
+
+    it('5% of Intersul: 100.000,00 typed as 95.000,00 is stored as 5%', () => {
+      expect(percentualDoValorFinal(100000, 95000)).toBe(5);
+    });
+
+    it('rejects a final value above the total, below zero, or a group without value', () => {
+      expect(() => percentualDoValorFinal(100, 100.01)).toThrow();
+      expect(() => percentualDoValorFinal(100, -1)).toThrow();
+      expect(() => percentualDoValorFinal(0, 0)).toThrow();
+    });
+
+    it('never discounts more than the total nor anything without a positive percent', () => {
+      expect(descontoEmCentavos(1000, 100)).toBe(1000);
+      expect(descontoEmCentavos(1000, 0)).toBe(0);
+      expect(descontoEmCentavos(0, 5)).toBe(0);
     });
   });
 });
