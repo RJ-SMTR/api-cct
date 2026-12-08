@@ -4,6 +4,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Roles } from 'src/roles/roles.decorator';
 import { RoleEnum } from 'src/roles/roles.enum';
 import { RolesGuard } from 'src/roles/roles.guard';
+import { Telas } from 'src/roles/telas.decorator';
 import { PagamentosIndevidosGuardadoresService, SituacaoIndevido } from '../service/pagamentos-indevidos-guardadores.service';
 
 const filtroDaQuery = (q: Record<string, string>) => ({
@@ -13,6 +14,7 @@ const filtroDaQuery = (q: Record<string, string>) => ({
 
 @ApiTags('PagamentosIndevidosGuardadores')
 @Controller({ path: 'pagamentos-indevidos/guardadores', version: '1' })
+@Telas('pagamentos-indevidos')
 export class PagamentosIndevidosGuardadoresController {
   constructor(private readonly service: PagamentosIndevidosGuardadoresService) {}
 

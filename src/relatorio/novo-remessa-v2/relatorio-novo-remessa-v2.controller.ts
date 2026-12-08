@@ -7,6 +7,7 @@ import { Response } from 'express';
 import { Roles } from 'src/roles/roles.decorator';
 import { RoleEnum } from 'src/roles/roles.enum';
 import { RolesGuard } from 'src/roles/roles.guard';
+import { Telas } from 'src/roles/telas.decorator';
 import { FinancialMovementQueryDto } from '../dtos/pay-and-pending-query.dto';
 import { FinancialMovementExportRequestDto } from '../dtos/financial-movement-export-request.dto';
 import { FinancialMovementV2SummaryService } from '../movimentacao-financeira-v2/summary/financial-movement-v2-summary.service';
@@ -89,6 +90,7 @@ export class RelatorioNovoRemessaV2Controller {
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
   @Roles(RoleEnum.master, RoleEnum.admin)
+  @Telas('relatorios')
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @Post('report/v2/export/download')
   async downloadFinancialMovementReportV2(
@@ -121,6 +123,7 @@ export class RelatorioNovoRemessaV2Controller {
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
   @Roles(RoleEnum.master, RoleEnum.admin)
+  @Telas('relatorios')
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @Post('guardador/report/v2/export/download')
   async downloadGuardadorFinancialMovementReportV2(

@@ -16,6 +16,7 @@ import { RelatorioNovoRemessaFinancialMovementService } from '../movimentacao-fi
 import { Roles } from 'src/roles/roles.decorator';
 import { RoleEnum } from 'src/roles/roles.enum';
 import { RolesGuard } from 'src/roles/roles.guard';
+import { Telas } from 'src/roles/telas.decorator';
 import { Response } from 'express';
 
 @ApiTags('Cnab')
@@ -169,6 +170,7 @@ export class RelatorioNovoRemessaController {
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
   @Roles(RoleEnum.master, RoleEnum.admin)
+  @Telas('relatorios')
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @Post('report/export/download')
   async downloadFinancialMovementReport(
@@ -248,6 +250,7 @@ export class RelatorioNovoRemessaController {
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
   @Roles(RoleEnum.master, RoleEnum.admin)
+  @Telas('relatorios')
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @Post('guardador/report/export/download')
   async downloadGuardadorFinancialMovementReport(
@@ -279,6 +282,7 @@ export class RelatorioNovoRemessaController {
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
   @Roles(RoleEnum.master, RoleEnum.admin)
+  @Telas('relatorios')
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @Post('agentes/report/export/download')
   async downloadAgentesFinancialMovementReport(

@@ -9,6 +9,8 @@ export enum RoleEnum {
   'lancador_financeiro' = 3,
   /** Admin da func. financeiro */
   'aprovador_financeiro' = 4,
+  /** Administrador do financeiro */
+  'admin_finan' = 5,
   /** Usuário da func. guardadores */
   'agentes' = 6,
   /** TI: acesso total ao sistema, inclusive áreas restritas (dashboard, pagamentos, auditoria) */

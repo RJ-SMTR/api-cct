@@ -4,6 +4,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Roles } from 'src/roles/roles.decorator';
 import { RoleEnum } from 'src/roles/roles.enum';
 import { RolesGuard } from 'src/roles/roles.guard';
+import { TelasPorRequisicao } from 'src/roles/telas.decorator';
 import { ParseNumberPipe } from 'src/utils/pipes/parse-number.pipe';
 import { IRequest } from 'src/utils/interfaces/request.interface';
 import { parseFimDoDia, parseInicioDoDia } from 'src/utils/date-utils';
@@ -27,6 +28,7 @@ const tipoValido = (tipo: string): TipoPendente => {
 @Roles(RoleEnum.master, RoleEnum.admin)
 @UseGuards(AuthGuard('jwt'), RolesGuard)
 @ApiBearerAuth()
+@TelasPorRequisicao((req) => (req.params?.tipo === 'guardadores' ? ['pendentes-guardadores'] : ['pendentes-permissionarios']))
 export class PagamentoPendenteController {
   constructor(private readonly service: PagamentoPendenteService, private readonly consultaService: ConsultaPendentesService) {}
 

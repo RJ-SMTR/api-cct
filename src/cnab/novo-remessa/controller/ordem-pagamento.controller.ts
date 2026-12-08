@@ -27,6 +27,7 @@ import { canProceed, getRequestLog } from 'src/utils/request-utils';
 import { Roles } from 'src/roles/roles.decorator';
 import { RoleEnum } from 'src/roles/roles.enum';
 import { RolesGuard } from 'src/roles/roles.guard';
+import { Telas } from 'src/roles/telas.decorator';
 import { OrdemPagamentoService } from '../service/ordem-pagamento.service';
 import { SincronizarOrdensPeriodoDto } from '../dto/sincronizar-ordens-periodo.dto';
 import { OrdemPagamentoSemanalDto } from '../dto/ordem-pagamento-semanal.dto';
@@ -53,6 +54,7 @@ export class OrdemPagamentoController {
 
   @Get()
   @Roles(RoleEnum.master, RoleEnum.admin)
+  @Telas('ordem-pagamento-permissionario')
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @ApiBearerAuth()
   @ApiQuery(PaginationApiParams.page)
@@ -167,6 +169,7 @@ export class OrdemPagamentoController {
    */
   @Post('sincronizar')
   @Roles(RoleEnum.master, RoleEnum.admin)
+  @Telas('ordem-pagamento-permissionario')
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @ApiBearerAuth()
   @HttpCode(HttpStatus.OK)

@@ -4,6 +4,7 @@ import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Roles } from 'src/roles/roles.decorator';
 import { RoleEnum } from 'src/roles/roles.enum';
 import { RolesGuard } from 'src/roles/roles.guard';
+import { Telas } from 'src/roles/telas.decorator';
 import { ParseNumberPipe } from 'src/utils/pipes/parse-number.pipe';
 import { IRequest } from 'src/utils/interfaces/request.interface';
 import { parseFimDoDia, parseInicioDoDia } from 'src/utils/date-utils';
@@ -17,6 +18,7 @@ import { PagamentoConsorcioEnviarBancoDto } from '../dto/pagamento-consorcio-env
   path: 'pagamentos/modais',
   version: '1',
 })
+@Telas('pagamentos-modais')
 export class PagamentoModalController {
   constructor(private readonly pagamentoModalService: PagamentoModalService) {}
 
