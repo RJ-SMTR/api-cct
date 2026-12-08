@@ -14,6 +14,7 @@ import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Roles } from 'src/roles/roles.decorator';
 import { RolesGuard } from 'src/roles/roles.guard';
+import { Telas } from 'src/roles/telas.decorator';
 import { RoleEnum } from 'src/roles/roles.enum';
 import { IRequest } from 'src/utils/interfaces/request.interface';
 import { ParseNumberPipe } from 'src/utils/pipes/parse-number.pipe';
@@ -29,6 +30,7 @@ import { AgentesService } from './agentes.service';
   path: 'agentes',
   version: '1',
 })
+@Telas('guardadores')
 export class AgentesController {
   constructor(
     private readonly agentesService: AgentesService,
@@ -83,6 +85,7 @@ export class AgentesController {
   }
 
   @Get('users')
+  @Telas('guardadores', 'relatorios', 'ordem-pagamento-guardador')
   @HttpCode(HttpStatus.OK)
   async getAgentUsers() {
     return this.agentesService.getAgentUsers();

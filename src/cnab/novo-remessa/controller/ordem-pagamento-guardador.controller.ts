@@ -20,6 +20,7 @@ import { FileTypeValidationPipe } from 'src/utils/file-type/pipes/file-type-vali
 import { Roles } from 'src/roles/roles.decorator';
 import { RoleEnum } from 'src/roles/roles.enum';
 import { RolesGuard } from 'src/roles/roles.guard';
+import { Telas } from 'src/roles/telas.decorator';
 import { OrdemPagamentoService } from '../service/ordem-pagamento.service';
 
 @ApiTags('OrdemPagamentoGuardador')
@@ -27,6 +28,7 @@ import { OrdemPagamentoService } from '../service/ordem-pagamento.service';
   path: 'ordem-pagamento-guardador',
   version: '1',
 })
+@Telas('ordem-pagamento-guardador')
 export class OrdemPagamentoGuardadorController {
   constructor(private readonly ordemPagamentoService: OrdemPagamentoService) {}
 

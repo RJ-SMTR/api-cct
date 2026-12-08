@@ -4,6 +4,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Roles } from 'src/roles/roles.decorator';
 import { RoleEnum } from 'src/roles/roles.enum';
 import { RolesGuard } from 'src/roles/roles.guard';
+import { Telas } from 'src/roles/telas.decorator';
 import { ExtratoDashboardService, FiltroDetalheExtrato } from '../service/extrato/extrato-dashboard.service';
 import { ContaExtrato } from '../service/extrato/extrato-dashboard.utils';
 
@@ -25,6 +26,7 @@ const filtroDaQuery = (q: Record<string, string>): FiltroDetalheExtrato => ({
 @Roles(RoleEnum.master, RoleEnum.admin, RoleEnum.lancador_financeiro, RoleEnum.aprovador_financeiro)
 @UseGuards(AuthGuard('jwt'), RolesGuard)
 @ApiBearerAuth()
+@Telas('extrato-contas')
 export class ExtratoDashboardController {
   constructor(private readonly service: ExtratoDashboardService) {}
 

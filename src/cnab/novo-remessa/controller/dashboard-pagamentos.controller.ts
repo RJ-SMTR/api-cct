@@ -4,6 +4,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Roles } from 'src/roles/roles.decorator';
 import { RoleEnum } from 'src/roles/roles.enum';
 import { RolesGuard } from 'src/roles/roles.guard';
+import { Telas } from 'src/roles/telas.decorator';
 import { IRequest } from 'src/utils/interfaces/request.interface';
 import { DashboardPagamentosDetalheQueryDto, DashboardPagamentosResumoQueryDto, DescontoGrupoPagamentoDto, ProximoPagamentoQueryDto } from '../dto/dashboard-pagamentos.dto';
 import { DashboardPagamentosService } from '../service/dashboard-pagamentos.service';
@@ -14,6 +15,7 @@ import { ProximoPagamentoService } from '../service/proximo-pagamento.service';
   path: 'dashboard/pagamentos',
   version: '1',
 })
+@Telas('dashboard-pagamentos')
 export class DashboardPagamentosController {
   constructor(
     private readonly dashboardPagamentosService: DashboardPagamentosService,

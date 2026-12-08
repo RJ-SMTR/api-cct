@@ -6,6 +6,7 @@ import { validarPeriodo } from 'src/cnab/novo-remessa/service/dashboard-pagament
 import { Roles } from 'src/roles/roles.decorator';
 import { RoleEnum } from 'src/roles/roles.enum';
 import { RolesGuard } from 'src/roles/roles.guard';
+import { Telas } from 'src/roles/telas.decorator';
 import { PagamentosIndevidosGuardadoresService, SituacaoIndevido } from '../service/pagamentos-indevidos-guardadores.service';
 
 const filtroDaQuery = (q: Record<string, string>) => ({
@@ -15,6 +16,7 @@ const filtroDaQuery = (q: Record<string, string>) => ({
 
 @ApiTags('PagamentosIndevidosGuardadores')
 @Controller({ path: 'pagamentos-indevidos/guardadores', version: '1' })
+@Telas('pagamentos-indevidos')
 export class PagamentosIndevidosGuardadoresController {
   constructor(private readonly service: PagamentosIndevidosGuardadoresService) {}
 
@@ -30,6 +32,7 @@ export class PagamentosIndevidosGuardadoresController {
 
   /** Pagamentos com abatimento por duplicidade no período (quadro do Dashboard de Pagamentos), com totais. */
   @Get('abatimentos')
+  @Telas('pagamentos-indevidos', 'dashboard-pagamentos')
   @Roles(RoleEnum.master, RoleEnum.admin)
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @ApiBearerAuth()

@@ -4,6 +4,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Roles } from 'src/roles/roles.decorator';
 import { RoleEnum } from 'src/roles/roles.enum';
 import { RolesGuard } from 'src/roles/roles.guard';
+import { Telas } from 'src/roles/telas.decorator';
 import { parseFimDoDia, parseInicioDoDia } from 'src/utils/date-utils';
 import { IRequest } from 'src/utils/interfaces/request.interface';
 import { ParseNumberPipe } from 'src/utils/pipes/parse-number.pipe';
@@ -20,6 +21,7 @@ import { ConsultaPendentesService } from '../service/consulta-pendentes.service'
 @Roles(RoleEnum.master, RoleEnum.admin)
 @UseGuards(AuthGuard('jwt'), RolesGuard)
 @ApiBearerAuth()
+@Telas('pendentes-permissionarios')
 export class PagamentoPendenteGratuidadeController {
   constructor(private readonly service: PagamentoPendenteGratuidadeService, private readonly consultaService: ConsultaPendentesService) {}
 

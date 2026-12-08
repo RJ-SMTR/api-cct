@@ -5,6 +5,7 @@ import { MailHistoryService } from 'src/mail-history/mail-history.service';
 import { Roles } from 'src/roles/roles.decorator';
 import { RoleEnum } from 'src/roles/roles.enum';
 import { RolesGuard } from 'src/roles/roles.guard';
+import { Telas } from 'src/roles/telas.decorator';
 import { User } from '../users/entities/user.entity';
 import { LoginResponseType } from '../utils/types/auth/login-response.type';
 import { Nullable } from '../utils/types/nullable.type';
@@ -79,6 +80,7 @@ export class AuthController {
   @Roles(RoleEnum.master, RoleEnum.admin)
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @Post('email/resend')
+  @Telas('permissionarios', 'guardadores')
   @HttpCode(HttpStatus.NO_CONTENT)
   async resendRegisterMail(@Body() resendEmailDto: AuthResendEmailDto): Promise<void> {
     return this.authService.resendRegisterMail(resendEmailDto);
