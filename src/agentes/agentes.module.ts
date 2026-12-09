@@ -11,6 +11,7 @@ import { AgentesBigqueryRepository } from './agentes-bigquery.repository';
 import { AgentesRepository } from './agentes.repository';
 import { AgentesSyncService } from './agentes-sync.service';
 import { AgentesService } from './agentes.service';
+import { ImportacaoDadosBancariosService } from './dados-bancarios/importacao-dados-bancarios.service';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { AgentesService } from './agentes.service';
     AgentesBigqueryRepository,
     AgentesSyncService,
     PagamentosIndevidosGuardadoresService,
+    ImportacaoDadosBancariosService,
   ],
   exports: [AgentesSyncService],
 })
