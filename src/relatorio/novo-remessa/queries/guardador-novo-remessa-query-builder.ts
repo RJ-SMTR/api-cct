@@ -42,6 +42,47 @@ const buildGuardadorStatusCase = (historyAlias: string) => `
   END
 `;
 
+/**
+ * Valor de uma linha em Pendência paga que tem ordem-pai (opa."ordemPagamentoAgrupadoId"): o que de fato foi pago.
+ * O dinheiro sai no pagamento do PAI (o último histórico pago, 3 ou 5, do pai), e as filhas dividem esse valor.
+ * Quando a soma das filhas é igual ao pago, cada uma fica com o próprio valor; quando o pagamento foi parcial
+ * (ex.: pendência de 257,60 paga com 131,60), o pago é dividido proporcionalmente ao valor de cada filha, e os
+ * centavos de arredondamento ficam na última, para o total do relatório bater com o do dashboard.
+ * Sem pagamento do pai encontrado (ou sem valor nas filhas), mantém o valor original.
+ * Usa só subconsultas escalares correlacionadas (sem LATERAL) e só roda nas linhas de Pendência paga com pai.
+ * Espera os aliases oph (histórico da linha) e opa (agrupado da linha).
+ */
+const guardadorValorPendenciaPaga = (valorOriginal: string) => `
+      CASE
+        WHEN oph."statusRemessa" = 5 AND opa."ordemPagamentoAgrupadoId" IS NOT NULL
+          THEN COALESCE(
+            (
+              SELECT ROUND(pago_pai.valor * filhas.ate_aqui / filhas.total, 2)
+                   - ROUND(pago_pai.valor * filhas.antes / filhas.total, 2)
+              FROM (
+                SELECT da_pai."valorLancamento"::numeric AS valor
+                FROM ordem_pagamento_agrupado_historico oph_pai
+                INNER JOIN detalhe_a da_pai
+                  ON da_pai."ordemPagamentoAgrupadoHistoricoId" = oph_pai.id
+                WHERE oph_pai."ordemPagamentoAgrupadoId" = opa."ordemPagamentoAgrupadoId"
+                  AND oph_pai."statusRemessa" IN (3, 5)
+                ORDER BY oph_pai.id DESC, da_pai.id DESC
+                LIMIT 1
+              ) pago_pai
+              CROSS JOIN (
+                SELECT SUM(irma."valorTotal")::numeric AS total,
+                       COALESCE(SUM(irma."valorTotal") FILTER (WHERE irma.id <= opa.id), 0)::numeric AS ate_aqui,
+                       COALESCE(SUM(irma."valorTotal") FILTER (WHERE irma.id < opa.id), 0)::numeric AS antes
+                FROM ordem_pagamento_agrupado irma
+                WHERE irma."ordemPagamentoAgrupadoId" = opa."ordemPagamentoAgrupadoId"
+              ) filhas
+              WHERE filhas.total > 0
+            ),
+            ${valorOriginal}
+          )
+        ELSE ${valorOriginal}
+      END`;
+
 export const GUARDADOR_CONSORCIO_CASE = `
   CASE
     WHEN pu."permitCode" IS NULL THEN pu."fullName"
@@ -139,7 +180,7 @@ export const buildGuardadorBaseQuery = (params: GuardadorBaseQueryParams = {}) =
       COALESCE(bc.name, '') AS "nomeBanco",
       pu."cpfCnpj" AS "cpfCnpj",
       ${GUARDADOR_CONSORCIO_CASE} AS "nomeConsorcio",
-      da."valorLancamento" AS valor,
+      ${guardadorValorPendenciaPaga('da."valorLancamento"')} AS valor,
       CASE
         WHEN oph."statusRemessa" = 5
           AND opa."ordemPagamentoAgrupadoId" IS NOT NULL
@@ -238,7 +279,7 @@ export const buildGuardadorPendenciaPagaSingleDateQuery = (params: GuardadorBase
       COALESCE(bc.name, '') AS "nomeBanco",
       pu."cpfCnpj" AS "cpfCnpj",
       ${GUARDADOR_CONSORCIO_CASE} AS "nomeConsorcio",
-      da."valorLancamento" AS valor,
+      ${guardadorValorPendenciaPaga('da."valorLancamento"')} AS valor,
       CASE
         WHEN oph."statusRemessa" = 5
           AND opa."ordemPagamentoAgrupadoId" IS NOT NULL
@@ -296,7 +337,7 @@ export const buildGuardadorPendenciaPagaSingleDateQuery = (params: GuardadorBase
       COALESCE(bc.name, '') AS "nomeBanco",
       pu."cpfCnpj" AS "cpfCnpj",
       ${GUARDADOR_CONSORCIO_CASE} AS "nomeConsorcio",
-      ROUND(opa."valorTotal"::numeric, 2) AS valor,
+      ${guardadorValorPendenciaPaga('ROUND(opa."valorTotal"::numeric, 2)')} AS valor,
       op_pai."dataPagamento" AS "dataPagamento",
       'Pendencia Paga' AS status,
       NULL::text AS "codigoErro"
