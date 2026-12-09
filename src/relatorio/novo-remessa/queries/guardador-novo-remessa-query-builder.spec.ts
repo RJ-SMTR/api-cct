@@ -332,3 +332,18 @@ describe('guardador-novo-remessa-query-builder', () => {
     });
   });
 });
+
+// Pendência paga com ordem-pai: o valor é o que foi pago no pagamento do pai (dividido entre as filhas), e não o valor
+// da ordem filha. Garante o mesmo total do dashboard quando o pagamento foi parcial.
+describe.each([
+  ['base', buildGuardadorBaseQuery],
+  ['pendenciaPagaSingleDate', buildGuardadorPendenciaPagaSingleDateQuery],
+])('%s query: valor da pendência paga', (_nome, build) => {
+  it('usa o valor efetivamente pago do pai nas pendências pagas com ordem-pai', () => {
+    const sql = build();
+
+    expect(sql).toContain('oph_pai."statusRemessa" IN (3, 5)');
+    expect(sql).toContain('pago_pai.valor * filhas.ate_aqui / filhas.total');
+    expect(sql).toContain('FILTER (WHERE irma.id < opa.id)');
+  });
+});
