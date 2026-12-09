@@ -52,7 +52,7 @@ const buildGuardadorStatusCase = (historyAlias: string) => `
  * Usa só subconsultas escalares correlacionadas (sem LATERAL) e só roda nas linhas de Pendência paga com pai.
  * Espera os aliases oph (histórico da linha) e opa (agrupado da linha).
  */
-const guardadorValorPendenciaPaga = (valorOriginal: string) => `
+export const guardadorValorPendenciaPaga = (valorOriginal: string) => `
       CASE
         WHEN oph."statusRemessa" = 5 AND opa."ordemPagamentoAgrupadoId" IS NOT NULL
           THEN COALESCE(

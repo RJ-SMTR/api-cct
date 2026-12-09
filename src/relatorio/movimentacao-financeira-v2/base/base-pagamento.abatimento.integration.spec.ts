@@ -258,7 +258,8 @@ suite('BasePagamentoRepository - Abatimento por duplicidade (PostgreSQL)', () =>
     );
 
     expect(rows).toEqual([
-      { data: '2097-11-10', nome: NOME, valor: 100, status: StatusPagamento.ABATIMENTO_DUPLICIDADE, motivo: 'Valor pago em duplicidade em 09/2097' },
+      // Valor efetivamente pago (R$ 30 do PAI), o mesmo do dashboard; a filha vale R$ 100.
+      { data: '2097-11-10', nome: NOME, valor: 30, status: StatusPagamento.ABATIMENTO_DUPLICIDADE, motivo: 'Valor pago em duplicidade em 09/2097' },
     ]);
   });
 
