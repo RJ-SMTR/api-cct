@@ -73,6 +73,16 @@ describe('ImportacaoDadosBancariosService', () => {
     expect(updates).toHaveLength(1);
   });
 
+  it('completa com zeros até 11 dígitos antes de comparar e não trata número maior como CPF', async () => {
+    existentes = [guardador(1, '05491888788')];
+    const r = await servico.importar(planilha([linha('5491888788'), linha('12345678000199')]), true);
+    expect(r.linhas.map((l) => [l.cpf, l.categoria])).toEqual([
+      ['05491888788', 'inserido'],
+      ['12345678000199', 'dados_invalidos'],
+    ]);
+    expect(dataSource.query).toHaveBeenCalledWith(expect.any(String), [expect.anything(), ['05491888788']]);
+  });
+
   it('sem linhas com CPF não consulta nem grava', async () => {
     const r = await servico.importar(planilha([['1', '', '', 'x']]), true);
     expect(r.total).toBe(0);
