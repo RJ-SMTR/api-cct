@@ -13,6 +13,7 @@ export const TELAS_EDITAVEIS = [
   'pagamentos-consorcios',
   'pagamentos-modais',
   'pagamentos-guardadores',
+  'pagamentos-configuracoes',
   'pagamentos-indevidos',
   'pendentes-permissionarios',
   'pendentes-guardadores',
