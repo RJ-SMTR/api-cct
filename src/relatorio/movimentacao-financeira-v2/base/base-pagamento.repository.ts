@@ -10,7 +10,7 @@ import {
   pendenciaRejeitadaGuardador,
   pendenciaRejeitadaPermissionario,
 } from '../../novo-remessa/queries/regras-pendencia';
-import { GUARDADOR_CONSORCIO_CASE } from '../../novo-remessa/queries/guardador-novo-remessa-query-builder';
+import { GUARDADOR_CONSORCIO_CASE, guardadorValorPendenciaPaga } from '../../novo-remessa/queries/guardador-novo-remessa-query-builder';
 import { buildCodigoErroSql } from '../../novo-remessa/queries/descricao-erro';
 import { chaveOrdemAlfabeticaSql } from '../../utils/ordem-alfabetica-sql';
 import { buildConsorcioCaseSql, buildConsorcioDaOrdemSql, CONSORCIOS, INSTITUTIONAL_CPF_CNPJ, MODAIS } from '../status/consorcio-resolver';
@@ -855,7 +855,8 @@ export class BasePagamentoRepository {
           pu."fullName" AS nomes,
           pu."cpfCnpj" AS "cpfCnpj",
           ${NOME_CONSORCIO_AGRUPADA[perfil]} AS "nomeConsorcio",
-          da."valorLancamento" AS valor,
+          -- Igual ao dashboard: o que foi pago no pagamento do pai (dividido entre as filhas), nao o valor da filha.
+          ${guardadorValorPendenciaPaga('da."valorLancamento"')} AS valor,
           ${abatimento.status(`'${StatusPagamento.PENDENCIA_PAGA}'`)} AS status,
           'pendencia_paga:' || da.id::text AS "chaveLinha",
           NULL::text AS "codigoErro",
@@ -893,7 +894,7 @@ export class BasePagamentoRepository {
           pu."fullName" AS nomes,
           pu."cpfCnpj" AS "cpfCnpj",
           ${NOME_CONSORCIO_AGRUPADA[perfil]} AS "nomeConsorcio",
-          ROUND(opa."valorTotal"::numeric, 2) AS valor,
+          ${guardadorValorPendenciaPaga('ROUND(opa."valorTotal"::numeric, 2)')} AS valor,
           ${abatimento.status(`'${StatusPagamento.PENDENCIA_PAGA}'`)} AS status,
           'pendencia_paga_passo0:' || opa.id::text AS "chaveLinha",
           NULL::text AS "codigoErro",
