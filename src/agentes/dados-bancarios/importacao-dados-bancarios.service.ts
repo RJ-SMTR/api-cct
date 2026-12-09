@@ -45,6 +45,7 @@ interface Guardador {
   bankAccountDigit: string | null;
 }
 
+const TAMANHO_CPF = 11;
 const vazio = (valor: unknown) => valor === null || valor === undefined || String(valor).trim() === '';
 const descrever = (d: DadosBancarios) => `${d.bankCode} ag ${d.bankAgency} cc ${d.bankAccount}-${d.bankAccountDigit}`;
 
@@ -60,7 +61,7 @@ export class ImportacaoDadosBancariosService {
 
   async importar(arquivo: Buffer, aplicar: boolean): Promise<ResultadoImportacao> {
     const linhas = lerLinhasDaPlanilha(arquivo);
-    const guardadoresPorCpf = await this.buscarGuardadores([...new Set(linhas.map(cpfDaLinha))]);
+    const guardadoresPorCpf = await this.buscarGuardadores([...new Set(linhas.map(cpfDaLinha).filter((cpf) => cpf.length === TAMANHO_CPF))]);
 
     const resultado: LinhaImportacao[] = [];
     const registrar = (l: LinhaPlanilha, categoria: CategoriaImportacao, motivo: string | null, extra: Partial<LinhaImportacao> = {}) =>
@@ -71,6 +72,11 @@ export class ImportacaoDadosBancariosService {
 
     const gravar: { linha: LinhaPlanilha; userId: number; dados: DadosBancarios }[] = [];
     for (const [cpf, ocorrencias] of porCpf) {
+      if (cpf.length !== TAMANHO_CPF) {
+        // Completar com zeros só vale até 11 dígitos; acima disso o número não é um CPF.
+        ocorrencias.forEach((l) => registrar(l, 'dados_invalidos', `CPF com mais de ${TAMANHO_CPF} dígitos (${l.cpf})`));
+        continue;
+      }
       const normalizadas = ocorrencias.map((l) => ({ l, n: normalizarDadosBancarios(l) }));
       const assinaturas = new Set(normalizadas.flatMap((o) => (o.n.ok ? [JSON.stringify(o.n.dados)] : [])));
       if (ocorrencias.length > 1 && assinaturas.size > 1) {
@@ -134,6 +140,7 @@ export class ImportacaoDadosBancariosService {
               "bankCode", "bankAgency", "bankAccount", "bankAccountDigit"
          FROM public."user"
         WHERE "roleId" = $1 AND "deletedAt" IS NULL AND "cpfCnpj" IS NOT NULL
+          AND length(regexp_replace("cpfCnpj", '\\D', '', 'g')) BETWEEN 1 AND 11
           AND lpad(regexp_replace("cpfCnpj", '\\D', '', 'g'), 11, '0') = ANY($2)`,
       [RoleEnum.agentes, cpfs],
     );
