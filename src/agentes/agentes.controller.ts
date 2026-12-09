@@ -6,12 +6,17 @@ import {
   HttpStatus,
   Param,
   ParseArrayPipe,
+  Post,
   Query,
   Request,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthGuard } from '@nestjs/passport';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { FileTypeValidationPipe } from 'src/utils/file-type/pipes/file-type-validation.pipe';
 import { Roles } from 'src/roles/roles.decorator';
 import { RolesGuard } from 'src/roles/roles.guard';
 import { Telas } from 'src/roles/telas.decorator';
@@ -21,6 +26,7 @@ import { ParseNumberPipe } from 'src/utils/pipes/parse-number.pipe';
 import { canProceed } from 'src/utils/request-utils';
 import { PagamentosIndevidosGuardadoresService } from 'src/pagamento_indevido/service/pagamentos-indevidos-guardadores.service';
 import { AgentesService } from './agentes.service';
+import { ImportacaoDadosBancariosService } from './dados-bancarios/importacao-dados-bancarios.service';
 
 @ApiTags('Agentes')
 @ApiBearerAuth()
@@ -35,7 +41,23 @@ export class AgentesController {
   constructor(
     private readonly agentesService: AgentesService,
     private readonly pagamentosIndevidosGuardadoresService: PagamentosIndevidosGuardadoresService,
+    private readonly importacaoDadosBancarios: ImportacaoDadosBancariosService,
   ) { }
+
+  /**
+   * Importa os dados bancários dos guardadores de uma planilha, casando pelo CPF. Só preenche quem ainda não tem conta.
+   * Sem `aplicar=true` é só simulação: devolve o que seria feito e não grava nada.
+   */
+  @Post('dados-bancarios/importar')
+  @Roles(RoleEnum.master, RoleEnum.admin)
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({ schema: { type: 'object', properties: { file: { type: 'string', format: 'binary' } } } })
+  @ApiQuery({ name: 'aplicar', required: false, type: Boolean })
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }))
+  @HttpCode(HttpStatus.OK)
+  async importarDadosBancarios(@UploadedFile(new FileTypeValidationPipe(['spreadsheet'])) file: Express.Multer.File, @Query('aplicar') aplicar?: string) {
+    return this.importacaoDadosBancarios.importar(file.buffer, aplicar === 'true');
+  }
 
   /** Valor indevido a pagar do guardador (tabela pagamento_indevido): linhas e totais. O agente só enxerga o próprio. */
   @Get('pagamento-indevido')
