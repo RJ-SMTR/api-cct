@@ -1,0 +1,227 @@
+import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { CustomLogger } from 'src/utils/custom-logger';
+import { parseFimDoDia, parseInicioDoDia } from 'src/utils/date-utils';
+import { DataSource } from 'typeorm';
+import { AgendamentoPagamentoDto } from '../dto/agendamento-pagamento.dto';
+import { PagamentoConsorcioService } from './pagamento-consorcio.service';
+import { PagamentoGuardadorService } from './pagamento-guardador.service';
+import { PagamentoModalService } from './pagamento-modal.service';
+import {
+  agoraEmBrasilia,
+  AgendamentoParaExecutar,
+  DIAS_PERMITIDOS,
+  diaDaSemana,
+  estaNaHora,
+  periodoDoPagamento,
+  TipoAgendamento,
+} from './agendamento-pagamento.utils';
+
+export interface AgendamentoPagamento {
+  id: number;
+  tipo: TipoAgendamento;
+  hora: string;
+  recorrente: boolean;
+  diasSemana: number[] | null;
+  data: string | null;
+  ativo: boolean;
+  criadoEm: Date;
+}
+
+export interface ExecucaoAgendamento {
+  id: number;
+  tipo: TipoAgendamento;
+  dataPagamento: string;
+  status: 'preparando' | 'preparado' | 'erro';
+  mensagem: string | null;
+  periodoInicio: string | null;
+  periodoFim: string | null;
+  iniciadoEm: Date;
+}
+
+/** Execução parada em "preparando" há mais que isto é de uma instância que caiu. */
+const HORAS_PARA_CONSIDERAR_INTERROMPIDA = 3;
+const LIMITE_EXECUCOES = 50;
+
+const erro = (mensagem: string, status = HttpStatus.UNPROCESSABLE_ENTITY) => new HttpException({ error: mensagem }, status);
+
+/**
+ * Roda, no horário agendado, só o preparo dos pagamentos (agrupar e preparar a remessa), com o período
+ * da terça ou da sexta. Gerar o arquivo e enviar ao banco continuam manuais.
+ */
+@Injectable()
+export class AgendamentoPagamentoService {
+  private logger = new CustomLogger(AgendamentoPagamentoService.name, { timestamp: true });
+  private emFila: Promise<void> = Promise.resolve();
+
+  constructor(
+    @InjectDataSource() private readonly dataSource: DataSource,
+    private readonly consorcios: PagamentoConsorcioService,
+    private readonly modais: PagamentoModalService,
+    private readonly guardadores: PagamentoGuardadorService,
+  ) {}
+
+  async listar(): Promise<AgendamentoPagamento[]> {
+    const linhas = await this.dataSource.query(
+      `SELECT id, tipo, hora, recorrente, dias_semana, data_unica::text AS data_unica, ativo, criado_em
+         FROM public.agendamento_pagamento WHERE excluido_em IS NULL ORDER BY tipo, hora, id`,
+    );
+    return linhas.map((l) => ({
+      id: Number(l.id),
+      tipo: l.tipo,
+      hora: l.hora,
+      recorrente: l.recorrente,
+      diasSemana: l.dias_semana,
+      data: l.data_unica,
+      ativo: l.ativo,
+      criadoEm: l.criado_em,
+    }));
+  }
+
+  async criar(dto: AgendamentoPagamentoDto, usuarioId: number): Promise<AgendamentoPagamento[]> {
+    const agora = agoraEmBrasilia();
+    let diasSemana: number[] | null = null;
+    let data: string | null = null;
+
+    if (dto.recorrente) {
+      diasSemana = [...new Set(dto.diasSemana ?? [])].sort();
+      if (diasSemana.length === 0 || diasSemana.some((d) => !DIAS_PERMITIDOS.includes(d))) {
+        throw erro('Escolha terça e/ou sexta: são os dias com período de pagamento definido.');
+      }
+    } else {
+      if (!dto.data || Number.isNaN(Date.parse(`${dto.data}T00:00:00Z`))) throw erro('Informe a data da execução.');
+      if (!DIAS_PERMITIDOS.includes(diaDaSemana(dto.data))) throw erro('A data precisa ser uma terça ou uma sexta-feira.');
+      if (dto.data < agora.data || (dto.data === agora.data && dto.hora < agora.hora)) throw erro('Escolha uma data e um horário que ainda não passaram.');
+      data = dto.data;
+    }
+
+    await this.dataSource.query(
+      `INSERT INTO public.agendamento_pagamento (tipo, hora, recorrente, dias_semana, data_unica, criado_por) VALUES ($1, $2, $3, $4, $5, $6)`,
+      [dto.tipo, dto.hora, dto.recorrente, diasSemana, data, usuarioId],
+    );
+    return this.listar();
+  }
+
+  async ativar(id: number, ativo: boolean): Promise<AgendamentoPagamento[]> {
+    const atualizados = await this.dataSource.query(`UPDATE public.agendamento_pagamento SET ativo = $2 WHERE id = $1 AND excluido_em IS NULL RETURNING id`, [id, ativo]);
+    if (atualizados.length === 0) throw erro('Agendamento não encontrado.', HttpStatus.NOT_FOUND);
+    return this.listar();
+  }
+
+  /** O agendamento sai da lista e para de rodar; o histórico de execuções continua. */
+  async excluir(id: number): Promise<AgendamentoPagamento[]> {
+    const excluidos = await this.dataSource.query(
+      `UPDATE public.agendamento_pagamento SET excluido_em = now(), ativo = false WHERE id = $1 AND excluido_em IS NULL RETURNING id`,
+      [id],
+    );
+    if (excluidos.length === 0) throw erro('Agendamento não encontrado.', HttpStatus.NOT_FOUND);
+    return this.listar();
+  }
+
+  async execucoes(): Promise<ExecucaoAgendamento[]> {
+    const linhas = await this.dataSource.query(
+      `SELECT id, tipo, data_pagamento::text AS data_pagamento, status, mensagem, periodo_inicio::text AS periodo_inicio, periodo_fim::text AS periodo_fim, iniciado_em
+         FROM public.execucao_agendamento_pagamento ORDER BY iniciado_em DESC, id DESC LIMIT ${LIMITE_EXECUCOES}`,
+    );
+    return linhas.map((l) => ({
+      id: Number(l.id),
+      tipo: l.tipo,
+      dataPagamento: l.data_pagamento,
+      status: l.status,
+      mensagem: l.mensagem,
+      periodoInicio: l.periodo_inicio,
+      periodoFim: l.periodo_fim,
+      iniciadoEm: l.iniciado_em,
+    }));
+  }
+
+  /** Todo minuto. CRONJOBS=false (desenvolvimento local) desliga, como nos demais jobs. */
+  @Cron('0 * * * * *')
+  async verificar(): Promise<void> {
+    if (process.env.CRONJOBS === 'false') return;
+    try {
+      await this.executarDevidos(new Date());
+    } catch (error) {
+      this.logger.error(`Falha ao verificar os agendamentos de pagamento: ${error?.message}`, error?.stack);
+    }
+  }
+
+  /** Reserva e dispara os agendamentos que já estão na hora. Devolve quando as execuções foram reservadas. */
+  async executarDevidos(instante: Date): Promise<number> {
+    const agora = agoraEmBrasilia(instante);
+
+    await this.dataSource.query(
+      `UPDATE public.execucao_agendamento_pagamento
+          SET status = 'erro', mensagem = 'Interrompida: o servidor foi reiniciado durante o preparo.', finalizado_em = now()
+        WHERE status = 'preparando' AND iniciado_em < now() - interval '${HORAS_PARA_CONSIDERAR_INTERROMPIDA} hours'`,
+    );
+
+    const candidatos: (AgendamentoParaExecutar & { id: number; tipo: TipoAgendamento })[] = await this.dataSource.query(
+      `SELECT id, tipo, hora, recorrente, dias_semana, data_unica::text AS data_unica
+         FROM public.agendamento_pagamento WHERE ativo AND excluido_em IS NULL`,
+    );
+
+    let reservadas = 0;
+    for (const agendamento of candidatos.filter((c) => estaNaHora(c, agora))) {
+      const periodo = periodoDoPagamento(agora.data);
+      // A restrição única (agendamento, dia) garante uma execução por dia, mesmo com mais de uma instância.
+      const reserva = await this.dataSource.query(
+        `INSERT INTO public.execucao_agendamento_pagamento (agendamento_id, tipo, data_execucao, data_pagamento, periodo_inicio, periodo_fim, status, mensagem)
+         VALUES ($1, $2, $3, $3, $4, $5, $6, $7)
+         ON CONFLICT (agendamento_id, data_execucao) DO NOTHING RETURNING id`,
+        [
+          agendamento.id,
+          agendamento.tipo,
+          agora.data,
+          periodo?.dataInicio ?? null,
+          periodo?.dataFim ?? null,
+          periodo ? 'preparando' : 'erro',
+          periodo ? null : 'Sem período definido para este dia (só terça e sexta).',
+        ],
+      );
+      if (reserva.length === 0) continue;
+      reservadas += 1;
+      if (periodo) this.enfileirar(Number(reserva[0].id), agendamento, periodo);
+    }
+    return reservadas;
+  }
+
+  /** Uma execução por vez: o preparo mexe nas mesmas tabelas e os modais guardam estado em memória. */
+  private enfileirar(execucaoId: number, agendamento: { id: number; tipo: TipoAgendamento; recorrente: boolean }, periodo: { dataInicio: string; dataFim: string }) {
+    this.emFila = this.emFila.then(() => this.executar(execucaoId, agendamento, periodo));
+  }
+
+  async executar(execucaoId: number, agendamento: { id: number; tipo: TipoAgendamento; recorrente: boolean }, periodo: { dataInicio: string; dataFim: string }): Promise<void> {
+    this.logger.log(`Preparando ${agendamento.tipo} (${periodo.dataInicio} a ${periodo.dataFim}), agendamento ${agendamento.id}`);
+    try {
+      await this.preparar(agendamento.tipo, periodo);
+      await this.finalizar(execucaoId, 'preparado', null);
+    } catch (error) {
+      const mensagem = String(error?.response?.error ?? error?.message ?? 'Erro desconhecido ao preparar.').slice(0, 500);
+      this.logger.error(`Falha ao preparar ${agendamento.tipo}: ${mensagem}`, error?.stack);
+      await this.finalizar(execucaoId, 'erro', mensagem);
+    }
+    if (!agendamento.recorrente) {
+      await this.dataSource.query(`UPDATE public.agendamento_pagamento SET ativo = false WHERE id = $1`, [agendamento.id]);
+    }
+  }
+
+  private async preparar(tipo: TipoAgendamento, periodo: { dataInicio: string; dataFim: string }): Promise<void> {
+    const inicio = parseInicioDoDia(periodo.dataInicio);
+    const fim = parseFimDoDia(periodo.dataFim);
+
+    if (tipo === 'consorcios') {
+      await this.consorcios.prepararPagamentos(inicio, fim);
+    } else if (tipo === 'guardadores') {
+      await this.guardadores.prepararPagamentos(inicio, fim);
+    } else {
+      if (this.modais.getStatusPreparacao().preparando) throw erro('Já existe uma preparação de modais em andamento.', HttpStatus.CONFLICT);
+      await this.modais.prepararPagamentos(inicio, fim, tipo === 'gratuidade');
+    }
+  }
+
+  private async finalizar(execucaoId: number, status: 'preparado' | 'erro', mensagem: string | null) {
+    await this.dataSource.query(`UPDATE public.execucao_agendamento_pagamento SET status = $2, mensagem = $3, finalizado_em = now() WHERE id = $1`, [execucaoId, status, mensagem]);
+  }
+}
