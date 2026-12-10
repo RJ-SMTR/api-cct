@@ -57,6 +57,31 @@ export const sqlNormalizarGrupo = (expr: string) => `CASE UPPER(TRIM(${expr}))
     ELSE COALESCE(NULLIF(TRIM(${expr}), ''), '${GRUPO_OUTROS}')
   END`;
 
+/**
+ * Expressão SQL com o `user.id` do favorecido de um pagamento, resolvido pelas ordens ligadas ao agrupado (o histórico
+ * não guarda o userId). `pagadorId` e `agrupadoId` são expressões SQL (ex.: `p.pagador_id`, `opa.id`).
+ */
+export const sqlUserIdFavorecido = (pagadorId: string, agrupadoId: string) => `CASE ${pagadorId}
+           WHEN ${PAGADOR_ID_POR_CONTA.bilhetagem} THEN COALESCE(
+             (SELECT op."userId" FROM ordem_pagamento op WHERE op."ordemPagamentoAgrupadoId" = ${agrupadoId} AND op."userId" IS NOT NULL LIMIT 1),
+             -- Pagamento de pendentes: o agrupado é o "pai" e as ordens ficam nas filhas.
+             (SELECT op."userId" FROM ordem_pagamento_agrupado f
+                JOIN ordem_pagamento op ON op."ordemPagamentoAgrupadoId" = f.id
+               WHERE f."ordemPagamentoAgrupadoId" = ${agrupadoId} AND op."userId" IS NOT NULL LIMIT 1))
+           WHEN ${PAGADOR_ID_POR_CONTA.rotativo} THEN COALESCE(
+             (SELECT g."userId" FROM ordem_pagamento_guardador g WHERE g."ordemPagamentoAgrupadoId" = ${agrupadoId} LIMIT 1),
+             (SELECT g."userId" FROM ordem_pagamento_agrupado f
+                JOIN ordem_pagamento_guardador g ON g."ordemPagamentoAgrupadoId" = f.id
+               WHERE f."ordemPagamentoAgrupadoId" = ${agrupadoId} LIMIT 1))
+           WHEN ${PAGADOR_ID_POR_CONTA.cett} THEN COALESCE(
+             (SELECT op."userId" FROM ordem_pagamento op WHERE op."ordemPagamentoAgrupadoGratuidadeId" = ${agrupadoId} AND op."userId" IS NOT NULL LIMIT 1),
+             -- Gratuidade pendente: as ordens ficam nas filhas.
+             (SELECT op."userId" FROM ordem_pagamento_agrupado f
+                JOIN ordem_pagamento op ON op."ordemPagamentoAgrupadoGratuidadeId" = f.id
+               WHERE f."ordemPagamentoAgrupadoId" = ${agrupadoId} AND op."userId" IS NOT NULL LIMIT 1),
+             (SELECT u2.id FROM "user" u2 WHERE u2."cpfCnpj" = (SELECT x."operadoraCpfCnpj" FROM ordem_pagamento_unico x WHERE x."idOrdemPagamento" = ${agrupadoId}::text LIMIT 1) LIMIT 1))
+         END`;
+
 const DESCRICOES_CUSTOMIZADAS: Record<string, string> = {
   ANHO: 'Conta digital',
   SEM_MOTIVO: 'Motivo não informado pelo banco',

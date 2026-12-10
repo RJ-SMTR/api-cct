@@ -236,6 +236,17 @@ Achados de 2026-11-03, validando "todos os status" em três janelas de data (64,
 - **Endpoint sem checagem de papel** _(a confirmar)_: `GET /cnab/relatorio/extrato` só exige `AuthGuard('jwt')`, sem `@Roles` — qualquer usuário autenticado vê saldo inicial e lançamentos bancários da Prefeitura. Não confirmado se é intencional.
 - **Filtro `operacao` compara texto livre exato, sem enum no backend** _(a confirmar)_: `descricaoHistoricoBanco = ANY($1::text[])`, sem tabela/lista de valores possíveis em `relatorio/`. Não confirmado de onde o `app-cct` tira as opções mostradas no filtro.
 
+### Conciliação do extrato bancário (`extrato-contas/detalhe`)
+
+Detalhes em ADR 0024 (2026-12-10). Nada no banco liga `extrato_detalhe_e` a `detalhe_a`, então a conciliação casa pela conta (pagador), pela data de vencimento e pelo valor.
+
+- **Saída** (`PAGAMENTO A FORNECEDOR`/`PAG FORNEC`, débito): o banco lança um bloco = `header_arquivo` × (TED `41` | crédito em conta `01`+`05`). Às vezes junta blocos do mesmo dia numa linha só. O valor inclui os pagamentos que voltam depois como devolução.
+- O bloco não leva os rejeitados antes do débito (status 4, ocorrência diferente de `02`).
+- O bloco não leva a parte da Intersul, que vira um `DEBITO AUTORIZADO` separado: 5% do valor cheio desde 09/2026 (às vezes debitado dias depois) e, de 03 a 08/2026, o valor do débito do mesmo dia.
+- **Devolução** (`DEVOLUCAO DE TED`/`EST PG FOR`, crédito): um `detalhe_a` do mesmo pagador, no mesmo dia e com o mesmo valor, com status 4 (ocorrência diferente de `00`/`BD`) ou 5.
+- O status 5 conta como devolução porque a pendência paga sobrescreve o motivo para `00` e a tabela `ocorrencia` fica vazia.
+- Valores repetidos no dia não têm como ser desempatados: a resposta marca `ambiguo` e lista todos.
+
 ### Pagamento
 
 - **Janelas de pagamento.** Ordens de sexta a segunda são pagas na terça seguinte; ordens de terça a quinta são pagas na sexta seguinte (`calcularPeriodoPagamento`, `src/cron-jobs/cron-jobs.service.ts`). Vale para modais e consórcios (confirmado por Matthew em 2026-09-30).
