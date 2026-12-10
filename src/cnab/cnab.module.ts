@@ -119,6 +119,8 @@ import { PagamentosIndevidosGuardadoresController } from 'src/pagamento_indevido
 import { PagamentosIndevidosGuardadoresService } from 'src/pagamento_indevido/service/pagamentos-indevidos-guardadores.service';
 import { ExtratoDashboardController } from './controller/extrato-dashboard.controller';
 import { ExtratoDashboardService } from './service/extrato/extrato-dashboard.service';
+import { ExtratoConciliacaoService } from './service/extrato/extrato-conciliacao.service';
+import { ExtratoConciliacaoRepository } from './repository/extrato/extrato-conciliacao.repository';
 import { DashboardPagamentosController } from './novo-remessa/controller/dashboard-pagamentos.controller';
 import { DashboardPagamentosService } from './novo-remessa/service/dashboard-pagamentos.service';
 import { DashboardPagamentosRepository } from './novo-remessa/repository/dashboard-pagamentos.repository';
@@ -165,6 +167,8 @@ import { ProximoPagamentoRepository } from './novo-remessa/repository/proximo-pa
   ],
   providers: [
     ExtratoDashboardService,
+    ExtratoConciliacaoService,
+    ExtratoConciliacaoRepository,
     PagamentosIndevidosGuardadoresService,
     DashboardPagamentosService,
     DashboardPagamentosRepository,
