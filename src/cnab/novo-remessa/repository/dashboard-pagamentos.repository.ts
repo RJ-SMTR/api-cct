@@ -6,6 +6,7 @@ import {
   PAGADOR_ID_POR_CONTA,
   SituacaoDashboard,
   sqlNormalizarGrupo,
+  sqlUserIdFavorecido,
 } from '../service/dashboard-pagamentos.utils';
 
 export interface FiltroPeriodo {
@@ -291,27 +292,7 @@ export class DashboardPagamentosRepository {
 
   /** `LEFT JOIN "user" u` do favorecido de um pagamento `p` (resolvido pelas ordens ligadas ao agrupado). */
   private joinFavorecido(): string {
-    return `LEFT JOIN "user" u ON u.id = (
-         CASE p.pagador_id
-           WHEN ${PAGADOR_ID_POR_CONTA.bilhetagem} THEN COALESCE(
-             (SELECT op."userId" FROM ordem_pagamento op WHERE op."ordemPagamentoAgrupadoId" = p.agrupado_id AND op."userId" IS NOT NULL LIMIT 1),
-             -- Pagamento de pendentes: o agrupado é o "pai" e as ordens ficam nas filhas.
-             (SELECT op."userId" FROM ordem_pagamento_agrupado f
-                JOIN ordem_pagamento op ON op."ordemPagamentoAgrupadoId" = f.id
-               WHERE f."ordemPagamentoAgrupadoId" = p.agrupado_id AND op."userId" IS NOT NULL LIMIT 1))
-           WHEN ${PAGADOR_ID_POR_CONTA.rotativo} THEN COALESCE(
-             (SELECT g."userId" FROM ordem_pagamento_guardador g WHERE g."ordemPagamentoAgrupadoId" = p.agrupado_id LIMIT 1),
-             (SELECT g."userId" FROM ordem_pagamento_agrupado f
-                JOIN ordem_pagamento_guardador g ON g."ordemPagamentoAgrupadoId" = f.id
-               WHERE f."ordemPagamentoAgrupadoId" = p.agrupado_id LIMIT 1))
-           WHEN ${PAGADOR_ID_POR_CONTA.cett} THEN COALESCE(
-             (SELECT op."userId" FROM ordem_pagamento op WHERE op."ordemPagamentoAgrupadoGratuidadeId" = p.agrupado_id AND op."userId" IS NOT NULL LIMIT 1),
-             -- Gratuidade pendente: as ordens ficam nas filhas.
-             (SELECT op."userId" FROM ordem_pagamento_agrupado f
-                JOIN ordem_pagamento op ON op."ordemPagamentoAgrupadoGratuidadeId" = f.id
-               WHERE f."ordemPagamentoAgrupadoId" = p.agrupado_id AND op."userId" IS NOT NULL LIMIT 1),
-             (SELECT u2.id FROM "user" u2 WHERE u2."cpfCnpj" = (SELECT x."operadoraCpfCnpj" FROM ordem_pagamento_unico x WHERE x."idOrdemPagamento" = p.agrupado_id::text LIMIT 1) LIMIT 1))
-         END)`;
+    return `LEFT JOIN "user" u ON u.id = (${sqlUserIdFavorecido('p.pagador_id', 'p.agrupado_id')})`;
   }
 
   /**
