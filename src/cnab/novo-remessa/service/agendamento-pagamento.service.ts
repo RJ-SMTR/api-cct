@@ -8,6 +8,7 @@ import { AgendamentoPagamentoDto } from '../dto/agendamento-pagamento.dto';
 import { PagamentoConsorcioService } from './pagamento-consorcio.service';
 import { PagamentoGuardadorService } from './pagamento-guardador.service';
 import { PagamentoModalService } from './pagamento-modal.service';
+import { VALOR_MAXIMO_DESCONTO_INDEVIDO_PADRAO } from './remessa.service';
 import {
   agoraEmBrasilia,
   AgendamentoParaExecutar,
@@ -25,6 +26,8 @@ export interface AgendamentoPagamento {
   recorrente: boolean;
   diasSemana: number[] | null;
   data: string | null;
+  descontarIndevido: boolean;
+  valorDescontoIndevido: number | null;
   ativo: boolean;
   criadoEm: Date;
 }
@@ -38,6 +41,14 @@ export interface ExecucaoAgendamento {
   periodoInicio: string | null;
   periodoFim: string | null;
   iniciadoEm: Date;
+}
+
+interface AgendamentoDevido {
+  id: number;
+  tipo: TipoAgendamento;
+  recorrente: boolean;
+  descontar_indevido?: boolean;
+  valor_desconto_indevido?: string | number | null;
 }
 
 /** Execução parada em "preparando" há mais que isto é de uma instância que caiu. */
@@ -64,7 +75,7 @@ export class AgendamentoPagamentoService {
 
   async listar(): Promise<AgendamentoPagamento[]> {
     const linhas = await this.dataSource.query(
-      `SELECT id, tipo, hora, recorrente, dias_semana, data_unica::text AS data_unica, ativo, criado_em
+      `SELECT id, tipo, hora, recorrente, dias_semana, data_unica::text AS data_unica, descontar_indevido, valor_desconto_indevido, ativo, criado_em
          FROM public.agendamento_pagamento WHERE excluido_em IS NULL ORDER BY tipo, hora, id`,
     );
     return linhas.map((l) => ({
@@ -74,6 +85,8 @@ export class AgendamentoPagamentoService {
       recorrente: l.recorrente,
       diasSemana: l.dias_semana,
       data: l.data_unica,
+      descontarIndevido: Boolean(l.descontar_indevido),
+      valorDescontoIndevido: l.valor_desconto_indevido == null ? null : Number(l.valor_desconto_indevido),
       ativo: l.ativo,
       criadoEm: l.criado_em,
     }));
@@ -96,9 +109,14 @@ export class AgendamentoPagamentoService {
       data = dto.data;
     }
 
+    // O desconto de indevidos só existe no pagamento de guardadores.
+    const descontar = dto.tipo === 'guardadores' && dto.descontarIndevido === true;
+    const valorDesconto = descontar ? dto.valorDescontoIndevido ?? VALOR_MAXIMO_DESCONTO_INDEVIDO_PADRAO : null;
+
     await this.dataSource.query(
-      `INSERT INTO public.agendamento_pagamento (tipo, hora, recorrente, dias_semana, data_unica, criado_por) VALUES ($1, $2, $3, $4, $5, $6)`,
-      [dto.tipo, dto.hora, dto.recorrente, diasSemana, data, usuarioId],
+      `INSERT INTO public.agendamento_pagamento (tipo, hora, recorrente, dias_semana, data_unica, criado_por, descontar_indevido, valor_desconto_indevido)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [dto.tipo, dto.hora, dto.recorrente, diasSemana, data, usuarioId, descontar, valorDesconto],
     );
     return this.listar();
   }
@@ -157,8 +175,8 @@ export class AgendamentoPagamentoService {
         WHERE status = 'preparando' AND iniciado_em < now() - interval '${HORAS_PARA_CONSIDERAR_INTERROMPIDA} hours'`,
     );
 
-    const candidatos: (AgendamentoParaExecutar & { id: number; tipo: TipoAgendamento })[] = await this.dataSource.query(
-      `SELECT id, tipo, hora, recorrente, dias_semana, data_unica::text AS data_unica
+    const candidatos: (AgendamentoParaExecutar & AgendamentoDevido)[] = await this.dataSource.query(
+      `SELECT id, tipo, hora, recorrente, dias_semana, data_unica::text AS data_unica, descontar_indevido, valor_desconto_indevido
          FROM public.agendamento_pagamento WHERE ativo AND excluido_em IS NULL`,
     );
 
@@ -188,14 +206,14 @@ export class AgendamentoPagamentoService {
   }
 
   /** Uma execução por vez: o preparo mexe nas mesmas tabelas e os modais guardam estado em memória. */
-  private enfileirar(execucaoId: number, agendamento: { id: number; tipo: TipoAgendamento; recorrente: boolean }, periodo: { dataInicio: string; dataFim: string }) {
+  private enfileirar(execucaoId: number, agendamento: AgendamentoDevido, periodo: { dataInicio: string; dataFim: string }) {
     this.emFila = this.emFila.then(() => this.executar(execucaoId, agendamento, periodo));
   }
 
-  async executar(execucaoId: number, agendamento: { id: number; tipo: TipoAgendamento; recorrente: boolean }, periodo: { dataInicio: string; dataFim: string }): Promise<void> {
+  async executar(execucaoId: number, agendamento: AgendamentoDevido, periodo: { dataInicio: string; dataFim: string }): Promise<void> {
     this.logger.log(`Preparando ${agendamento.tipo} (${periodo.dataInicio} a ${periodo.dataFim}), agendamento ${agendamento.id}`);
     try {
-      await this.preparar(agendamento.tipo, periodo);
+      await this.preparar(agendamento, periodo);
       await this.finalizar(execucaoId, 'preparado', null);
     } catch (error) {
       const mensagem = String(error?.response?.error ?? error?.message ?? 'Erro desconhecido ao preparar.').slice(0, 500);
@@ -207,14 +225,18 @@ export class AgendamentoPagamentoService {
     }
   }
 
-  private async preparar(tipo: TipoAgendamento, periodo: { dataInicio: string; dataFim: string }): Promise<void> {
+  private async preparar(agendamento: AgendamentoDevido, periodo: { dataInicio: string; dataFim: string }): Promise<void> {
+    const { tipo } = agendamento;
     const inicio = parseInicioDoDia(periodo.dataInicio);
     const fim = parseFimDoDia(periodo.dataFim);
 
     if (tipo === 'consorcios') {
       await this.consorcios.prepararPagamentos(inicio, fim);
     } else if (tipo === 'guardadores') {
-      await this.guardadores.prepararPagamentos(inicio, fim);
+      await this.guardadores.prepararPagamentos(inicio, fim, {
+        descontar: Boolean(agendamento.descontar_indevido),
+        valorMaximo: Number(agendamento.valor_desconto_indevido ?? VALOR_MAXIMO_DESCONTO_INDEVIDO_PADRAO),
+      });
     } else {
       if (this.modais.getStatusPreparacao().preparando) throw erro('Já existe uma preparação de modais em andamento.', HttpStatus.CONFLICT);
       await this.modais.prepararPagamentos(inicio, fim, tipo === 'gratuidade');
