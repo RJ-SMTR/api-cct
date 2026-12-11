@@ -48,6 +48,30 @@ describe('AgendamentoPagamentoService', () => {
     expect(todos.consorcios.prepararPagamentos).not.toHaveBeenCalled();
   });
 
+  it('guardadores: repassa o desconto de indevidos escolhido no agendamento', async () => {
+    const com = montar([agendamento('guardadores', { descontar_indevido: true, valor_desconto_indevido: '50.00' })]);
+    await com.servico.executarDevidos(TERCA_8H);
+    await com.concluir();
+    expect(com.guardadores.prepararPagamentos.mock.calls[0][2]).toEqual({ descontar: true, valorMaximo: 50 });
+
+    const sem = montar([agendamento('guardadores', { descontar_indevido: false, valor_desconto_indevido: null })]);
+    await sem.servico.executarDevidos(TERCA_8H);
+    await sem.concluir();
+    expect(sem.guardadores.prepararPagamentos.mock.calls[0][2]).toMatchObject({ descontar: false });
+  });
+
+  it('grava o desconto só para guardadores, com R$ 100 quando o valor não é informado', async () => {
+    const gravado = async (tipo: any, extra = {}) => {
+      const { servico, consultas } = montar([]);
+      await servico.criar({ tipo, hora: '08:00', recorrente: true, diasSemana: [2], ...extra }, 1);
+      return consultas.find((c) => c.sql.includes('INSERT INTO public.agendamento_pagamento'))?.params?.slice(6);
+    };
+    expect(await gravado('guardadores', { descontarIndevido: true })).toEqual([true, 100]);
+    expect(await gravado('guardadores', { descontarIndevido: true, valorDescontoIndevido: 35.5 })).toEqual([true, 35.5]);
+    expect(await gravado('guardadores')).toEqual([false, null]);
+    expect(await gravado('consorcios', { descontarIndevido: true })).toEqual([false, null]);
+  });
+
   it('só reserva uma vez por dia: outra instância que perdeu a reserva não prepara', async () => {
     const { servico, consorcios, concluir } = montar([agendamento('consorcios')], [[]]);
     expect(await servico.executarDevidos(TERCA_8H)).toBe(0);

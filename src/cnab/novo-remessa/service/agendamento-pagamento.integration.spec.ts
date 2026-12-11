@@ -1,6 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { CreateAgendamentoPagamento1792500000000 } from 'src/database/migrations/3-cnab-refactor/1792500000000-CreateAgendamentoPagamento';
+import { AddDescontoIndevidoAgendamento1792600000000 } from 'src/database/migrations/3-cnab-refactor/1792600000000-AddDescontoIndevidoAgendamento';
 import { DataSource } from 'typeorm';
 import { AgendamentoPagamentoService } from './agendamento-pagamento.service';
 
@@ -34,6 +35,7 @@ suite('Agendamento de pagamentos (Postgres)', () => {
     await db.query(`CREATE TABLE public."user" (id int PRIMARY KEY)`);
     await db.query(`INSERT INTO public."user" VALUES (1)`);
     await new CreateAgendamentoPagamento1792500000000().up(db.createQueryRunner());
+    await new AddDescontoIndevidoAgendamento1792600000000().up(db.createQueryRunner());
   });
 
   afterAll(async () => {
@@ -44,7 +46,9 @@ suite('Agendamento de pagamentos (Postgres)', () => {
     await servico.criar({ tipo: 'consorcios', hora: '08:00', recorrente: true, diasSemana: [2, 5] }, 1);
     const criados = await servico.criar({ tipo: 'guardadores', hora: '08:30', recorrente: false, data: '2099-12-15' }, 1);
     const unico = criados.find((a) => a.tipo === 'guardadores');
-    expect(unico).toMatchObject({ tipo: 'guardadores', recorrente: false, data: '2099-12-15', diasSemana: null });
+    expect(unico).toMatchObject({ tipo: 'guardadores', recorrente: false, data: '2099-12-15', diasSemana: null, descontarIndevido: false, valorDescontoIndevido: null });
+    const comDesconto = await servico.criar({ tipo: 'guardadores', hora: '23:00', recorrente: false, data: '2099-12-18', descontarIndevido: true, valorDescontoIndevido: 40.5 }, 1);
+    expect(comDesconto.find((a) => a.data === '2099-12-18')).toMatchObject({ descontarIndevido: true, valorDescontoIndevido: 40.5 });
 
     expect(await servico.executarDevidos(TERCA_8H)).toBe(1);
     await (servico as any).emFila;

@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Min } from 'class-validator';
 import { DATA_VALIDA, HORA_VALIDA, TIPOS_AGENDAMENTO, TipoAgendamento } from '../service/agendamento-pagamento.utils';
 
 export class AgendamentoPagamentoDto {
@@ -29,6 +29,19 @@ export class AgendamentoPagamentoDto {
   @IsOptional()
   @Matches(DATA_VALIDA)
   data?: string;
+
+  /** Só guardadores: abate os pagamentos indevidos no preparo. Sem informar, não desconta. */
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsBoolean()
+  descontarIndevido?: boolean;
+
+  /** Máximo, em R$, descontado de cada indevido por preparo (padrão 100). */
+  @ApiProperty({ required: false, default: 100 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  valorDescontoIndevido?: number;
 }
 
 export class AtivarAgendamentoDto {
