@@ -246,6 +246,7 @@ Detalhes em ADR 0024 (2026-12-10). Nada no banco liga `extrato_detalhe_e` a `det
 - **Devolução** (`DEVOLUCAO DE TED`/`EST PG FOR`, crédito): um `detalhe_a` do mesmo pagador, no mesmo dia e com o mesmo valor, com status 4 (ocorrência diferente de `00`/`BD`) ou 5.
 - O status 5 conta como devolução porque a pendência paga sobrescreve o motivo para `00` e a tabela `ocorrencia` fica vazia.
 - Valores repetidos no dia não têm como ser desempatados: a resposta marca `ambiguo` e lista todos.
+- **Fluxo antigo** (até 02/2025, sobretudo 2024): o `detalhe_a` não tem `ordem_pagamento_agrupado_historico`. A ocorrência do retorno fica só em `detalhe_a.ocorrenciasCnab`: `00` pago, `02` devolvido (vira `EST PG FOR`), `AL`/`AE`/`AM` rejeitado antes do débito. Um arquivo todo rejeitado não entra em nenhuma saída. Vale para as contas Bilhetagem e CETT (adendo de 2026-12-14 no ADR 0024).
 
 ### Pagamento
 
