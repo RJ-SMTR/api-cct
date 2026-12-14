@@ -60,3 +60,32 @@ motivo para `00`, e a tabela `ocorrencia` está vazia nesses casos.
   Intersul não foi só os 5% (08/2026).
 - Se a remessa mudar a forma de agrupar lotes, ou se a Intersul deixar de ter o débito à parte, a regra precisa ser
   revista. Ela está em `extrato-conciliacao.utils.ts`, com specs dos casos reais acima.
+
+## Adendo (2026-12-14): conta CETT e fluxo antigo
+
+A conta CETT usa a mesma regra (pagador 2) e já conciliava as saídas e devoluções de 09/2026 em diante. O que não
+fechava era o **fluxo antigo** (até 02/2025, sobretudo 2024), nas duas contas. Nesse fluxo o `detalhe_a` não tem
+`ordem_pagamento_agrupado_historico`, e a ocorrência do retorno fica só em `detalhe_a.ocorrenciasCnab`.
+
+**Decisão.**
+
+- Sem histórico, o status e o motivo vêm de `ocorrenciasCnab` (`situacaoLegada`): `00` é pago, `BD` é em aberto e
+  qualquer outra (`02`, `AL`, `AE`, `AM`) é não pago, com a ocorrência como motivo. Assim `02` é devolvido e as demais
+  são rejeitadas.
+- Para candidato a devolução, no fluxo antigo vale só `02`. Exemplo: em 05/11/2024 a CETT tem 50 `EST PG FOR` e 50
+  pagamentos com `02`.
+- Quando mais de uma combinação de blocos fecha exato, a preferida é a que não supõe débito de pagamento rejeitado.
+  Exemplo: em 06/12/2024 a linha de R$ 1.030,00 da CETT é o crédito em conta da NSA 547, e não um dos arquivos
+  542–546, todo `AL`. O bruto com rejeitados continua valendo quando é a única explicação: no fluxo antigo da
+  bilhetagem há arquivos todo `AL`/`AE`/`AM` que o banco debitou (21/01/2025, NSA 604, crédito em conta de R$ 741,86).
+
+**Cobertura da CETT** (dump de 23/11/2026, 144 lançamentos, de 10/2024 a 11/2026, p50 de 164 ms):
+
+- saídas: 45 de 45 exatas. Antes do adendo eram 43, com 1 aproximada (05/11/2024: NSA 461 TED sem os 13 `AL` +
+  NSA 462) e 1 sem correspondência (22/11/2024: NSA 470 sem os 8 `AL`);
+- devoluções: 18 conciliadas e 80 ambíguas. As ambíguas são os 75 `EST PG FOR` de R$ 1.030,00 de 2024 (antes, sem
+  correspondência), 3 de 05/2025 e 2 de 11/2026, sempre de mesmo valor no dia. Resta 1 sem correspondência:
+  29/09/2026, R$ 60,60. Os 3 candidatos são da NSA 1222, que está com status 1 porque o retorno não foi processado, e
+  isso é falta de dado, não de regra;
+- de 03/2025 em diante nada mudou na CETT. Na bilhetagem, com a leitura de `ocorrenciasCnab` e antes do desempate, o
+  fluxo novo também não mudou: 0 de 1.239 lançamentos. Falta medir de novo com o desempate.

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { sqlUserIdFavorecido } from 'src/cnab/novo-remessa/service/dashboard-pagamentos.utils';
+import { situacaoLegada } from 'src/cnab/service/extrato/extrato-conciliacao.utils';
 import { ContaExtrato, sqlContaExtrato } from 'src/cnab/service/extrato/extrato-dashboard.utils';
 import { DataSource } from 'typeorm';
 
@@ -72,17 +73,20 @@ export class ExtratoConciliacaoRepository {
 
   /**
    * Pagamentos (detalhe_a) do pagador com vencimento no período. `somenteDevolvidos`: só os que podem ter voltado
-   * como devolução (status 5, ou 4 com ocorrência diferente de 00/BD).
+   * como devolução (status 5, ou 4 com ocorrência diferente de 00/BD; no fluxo antigo, sem histórico, ocorrência 02).
+   * No fluxo antigo (até 02/2025) o status e o motivo vêm de detalhe_a.ocorrenciasCnab (`situacaoLegada`).
    */
   async findPagamentos(pagadorId: number, dataInicio: string, dataFim: string, somenteDevolvidos = false): Promise<PagamentoConciliacaoRow[]> {
     const filtroDevolvidos = somenteDevolvidos
-      ? `AND (h."statusRemessa" = 5 OR (h."statusRemessa" = 4 AND COALESCE(TRIM(h."motivoStatusRemessa"), '') NOT IN ('00', 'BD')))`
+      ? `AND ((h.id IS NOT NULL AND (h."statusRemessa" = 5 OR (h."statusRemessa" = 4 AND COALESCE(TRIM(h."motivoStatusRemessa"), '') NOT IN ('00', 'BD'))))
+             OR (h.id IS NULL AND TRIM(da."ocorrenciasCnab") = '02'))`
       : '';
-    const rows: PagamentoConciliacaoRow[] = await this.dataSource.query(
+    const rows: (PagamentoConciliacaoRow & { temHistorico: boolean | string; ocorrenciasCnab: string | null })[] = await this.dataSource.query(
       `SELECT da.id AS "detalheAId", ha.id AS "headerArquivoId", ha.nsa, to_char(ha."dataGeracao", 'YYYY-MM-DD') AS "dataGeracao",
               hl."formaLancamento", da."valorLancamento"::numeric(18,2)::text AS valor,
               to_char(da."dataVencimento", 'YYYY-MM-DD') AS data,
               h."statusRemessa" AS status, NULLIF(TRIM(h."motivoStatusRemessa"), '') AS motivo,
+              (h.id IS NOT NULL) AS "temHistorico", da."ocorrenciasCnab" AS "ocorrenciasCnab",
               (opa."ordemPagamentoAgrupadoId" IS NOT NULL) AS "temPai",
               u.id AS "favorecidoId", u."fullName" AS favorecido, u."cpfCnpj" AS "cpfCnpj",
               h."userBankCode" AS banco, h."userBankAgency" AS agencia,
@@ -111,6 +115,10 @@ export class ExtratoConciliacaoRepository {
         ORDER BY ha.nsa, hl."formaLancamento", da.nsr, da.id`,
       [dataInicio, dataFim, pagadorId],
     );
-    return rows.map((r) => ({ ...r, temPai: r.temPai === true || String(r.temPai) === 'true' }));
+    return rows.map(({ temHistorico, ocorrenciasCnab, ...r }) => ({
+      ...r,
+      ...(temHistorico === true || String(temHistorico) === 'true' ? {} : situacaoLegada(ocorrenciasCnab)),
+      temPai: r.temPai === true || String(r.temPai) === 'true',
+    }));
   }
 }

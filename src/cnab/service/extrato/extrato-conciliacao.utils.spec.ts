@@ -3,6 +3,7 @@ import {
   conciliarDevolucoesDoDia,
   conciliarSaidasDoDia,
   montarBlocos,
+  situacaoLegada,
   situacaoPagamento,
   tipoConciliacao,
 } from './extrato-conciliacao.utils';
@@ -50,6 +51,28 @@ describe('situacaoPagamento', () => {
     [null, null, false, 'em_aberto'],
   ])('status %s / %s / tem pai %s -> %s', (status, motivo, temPai, esperado) => {
     expect(situacaoPagamento({ status, motivo, temPai })).toBe(esperado);
+  });
+});
+
+describe('situacaoLegada', () => {
+  // Fluxo antigo (até 02/2025): o detalhe_a não tem histórico e a ocorrência do retorno fica em detalhe_a.ocorrenciasCnab.
+  it.each([
+    ['00', 3, '00'],
+    ['02', 4, '02'],
+    ['AL', 4, 'AL'],
+    ['AE', 4, 'AE'],
+    [' AM ', 4, 'AM'],
+    ['BD', 2, 'BD'],
+    ['', null, null],
+    [null, null, null],
+  ])('ocorrência %p -> status %p, motivo %p', (ocorrencia, status, motivo) => {
+    expect(situacaoLegada(ocorrencia)).toEqual({ status, motivo });
+  });
+
+  it('a situação vem igual à do histórico: 02 devolvido, AL rejeitado, 00 pago', () => {
+    expect(situacaoPagamento({ ...situacaoLegada('02'), temPai: false })).toBe('devolvido');
+    expect(situacaoPagamento({ ...situacaoLegada('AL'), temPai: false })).toBe('rejeitado');
+    expect(situacaoPagamento({ ...situacaoLegada('00'), temPai: false })).toBe('pago');
   });
 });
 
@@ -226,6 +249,72 @@ describe('conciliarSaidasDoDia', () => {
     );
     expect(r.get(1)?.situacao).toBe('conciliado');
     expect(r.get(2)?.situacao).toBe('conciliado');
+  });
+});
+
+describe('conciliarSaidasDoDia - CETT, fluxo antigo (2024)', () => {
+  it('05/11/2024: NSA 461 TED sem os 13 AL + NSA 462 numa linha; o crédito em conta da 461 na outra', () => {
+    const blocos = montarBlocos([
+      pg({ headerArquivoId: 461, valor: 764260 }),
+      pg({ headerArquivoId: 461, valor: 51500, situacao: 'devolvido' }), // 50 x 1.030, voltam como EST PG FOR
+      pg({ headerArquivoId: 461, valor: 13390, situacao: 'rejeitado' }), // 13 x 1.030 (AL)
+      pg({ headerArquivoId: 461, valor: 10300, formaLancamento: '01' }),
+      pg({ headerArquivoId: 462, valor: 1030 }),
+    ]);
+    const r = conciliarSaidasDoDia(
+      [
+        { id: 1572, valor: 816790 },
+        { id: 1573, valor: 10300 },
+      ],
+      blocos,
+    );
+    expect(r.get(1572)).toMatchObject({ situacao: 'conciliado', diferenca: 0, blocos: [{ chave: '461|TED', semRejeitados: true }, { chave: '462|TED' }] });
+    expect(r.get(1573)).toMatchObject({ situacao: 'conciliado', blocos: [{ chave: '461|CREDITO_CONTA' }] });
+  });
+
+  it('22/11/2024: NSA 470 TED sem os 8 AL', () => {
+    const blocos = montarBlocos([
+      pg({ headerArquivoId: 470, valor: 54590 }),
+      pg({ headerArquivoId: 470, valor: 23690, situacao: 'devolvido' }),
+      pg({ headerArquivoId: 470, valor: 8240, situacao: 'rejeitado' }),
+    ]);
+    expect(conciliarSaidasDoDia([{ id: 1271, valor: 78280 }], blocos).get(1271)).toMatchObject({
+      situacao: 'conciliado',
+      diferenca: 0,
+      blocos: [{ chave: '470|TED', semRejeitados: true }],
+    });
+  });
+
+  it('fluxo antigo da bilhetagem (21/01/2025): arquivo todo AL que o banco debitou ainda fecha pelo bruto', () => {
+    const blocos = montarBlocos([
+      pg({ headerArquivoId: 604, valor: 92362.59 }),
+      pg({ headerArquivoId: 604, valor: 741.86, formaLancamento: '01', situacao: 'rejeitado' }),
+      pg({ headerArquivoId: 609, valor: 32966.69 }),
+    ]);
+    expect(conciliarSaidasDoDia([{ id: 1378, valor: 741.86 }], blocos).get(1378)).toMatchObject({
+      situacao: 'conciliado',
+      blocos: [{ chave: '604|CREDITO_CONTA', semRejeitados: false }],
+    });
+  });
+
+  it('06/12/2024: empate exato prefere o bloco pago ao arquivo todo rejeitado (AL)', () => {
+    const blocos = montarBlocos([
+      ...[542, 543, 544, 545, 546].map((h) => pg({ headerArquivoId: h, valor: 1030, situacao: 'rejeitado' })),
+      pg({ headerArquivoId: 544, valor: 1030, formaLancamento: '01', situacao: 'rejeitado' }),
+      pg({ headerArquivoId: 547, valor: 27810 }),
+      pg({ headerArquivoId: 547, valor: 1030, formaLancamento: '01' }),
+    ]);
+    const r = conciliarSaidasDoDia(
+      [
+        { id: 2101, valor: 27810 },
+        { id: 2102, valor: 1030 },
+      ],
+      blocos,
+    );
+    expect(r.get(2101)).toMatchObject({ situacao: 'conciliado', blocos: [{ chave: '547|TED' }] });
+    expect(r.get(2101).blocos).toHaveLength(1);
+    expect(r.get(2102)).toMatchObject({ situacao: 'conciliado', blocos: [{ chave: '547|CREDITO_CONTA' }] });
+    expect(r.get(2102).blocos).toHaveLength(1);
   });
 });
 

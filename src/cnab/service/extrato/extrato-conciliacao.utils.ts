@@ -46,6 +46,19 @@ export function situacaoPagamento(p: { status: number | null; motivo: string | n
   return 'em_aberto';
 }
 
+/**
+ * Fluxo antigo (até 02/2025): o detalhe_a não tem ordem_pagamento_agrupado_historico e a ocorrência do retorno fica só
+ * em detalhe_a.ocorrenciasCnab. Traduz para o status/motivo do histórico: 00 pago, BD em aberto, outra (02, AL, AE, AM)
+ * não pago, com a ocorrência como motivo.
+ */
+export function situacaoLegada(ocorrenciasCnab: string | null): { status: number | null; motivo: string | null } {
+  const motivo = String(ocorrenciasCnab ?? '').trim() || null;
+  if (!motivo) return { status: null, motivo: null };
+  if (motivo === '00') return { status: 3, motivo };
+  if (motivo === 'BD') return { status: 2, motivo };
+  return { status: 4, motivo };
+}
+
 export const grupoDaForma = (formaLancamento: string | null): GrupoBloco => (String(formaLancamento ?? '').trim() === '41' ? 'TED' : 'CREDITO_CONTA');
 
 export interface PagamentoConciliacao {
@@ -134,7 +147,8 @@ function variantes(b: BlocoSaida, debitosAutorizados: number[]): Variante[] {
   for (const i of intersul) {
     for (const r of rejeitados) v.push({ valor: b.bruto - r - i, semRejeitados: r > 0, intersul: i });
   }
-  return v;
+  // Variante sem valor entraria de carona em qualquer combinação exata.
+  return v.filter((x) => x.valor > 0);
 }
 
 interface Opcao {
@@ -219,7 +233,11 @@ export function conciliarSaidasDoDia(
       const opcao = somas(combo, vars).find((o) => o.soma === l.valor);
       if (opcao && !porMask.has(opcao.mask)) porMask.set(opcao.mask, opcao);
     }
-    return [...porMask.values()];
+    // Empate entre opções exatas: primeiro as que não supõem débito de pagamento rejeitado (06/12/2024 CETT: a linha
+    // de 1.030 é o crédito em conta da NSA 547, não um dos arquivos todo AL). O bruto com rejeitados continua valendo
+    // quando é a única explicação: no fluxo antigo da bilhetagem há arquivos todo AL/AE/AM que o banco debitou.
+    const debitaRejeitados = (o: Opcao) => o.escolhas.filter((e) => !e.variante.semRejeitados && blocos[e.indice].rejeitados > 0).length;
+    return [...porMask.values()].sort((a, b) => debitaRejeitados(a) - debitaRejeitados(b));
   });
 
   // Atribuição que fecha o maior número de linhas sem repetir bloco.
