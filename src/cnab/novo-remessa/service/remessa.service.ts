@@ -85,6 +85,12 @@ export class RemessaService {
     const descontarIndevido = opcoesIndevido?.descontar ?? DESCONTAR_PAGAMENTO_INDEVIDO;
     const valorMaximoIndevido = opcoesIndevido?.valorMaximo ?? VALOR_MAXIMO_DESCONTO_INDEVIDO_PADRAO;
     let ordens;
+    // Agrupamentos selecionados que não viraram detalhe no arquivo, com o motivo. Devolvido para quem chamou poder registrar.
+    const descartes = new Map<number, string>();
+    const descartar = (idAgrupamento: number, motivo: string) => {
+      descartes.set(Number(idAgrupamento), motivo);
+      this.logger.warn(`Remessa: agrupamento ${idAgrupamento} fora do preparo: ${motivo}`);
+    };
     if (gratuidade) {
       ordens = await this.ordemPagamentoAgrupadoService.getOrdensGratuidade(dataInicio, dataFim, consorcio, dataPgto, headerNameOverride === HeaderName.GRATUIDADE_PENDENTE, idsFavorecidos);
     } else if (pagamentoUnico) {
@@ -171,6 +177,7 @@ export class RemessaService {
           }
 
           if (op == null) {
+            descartar(ordens[i].id, 'a ordem de pagamento do agrupamento não foi encontrada');
             return;
           }
 
@@ -190,7 +197,7 @@ export class RemessaService {
           // fora do preparo, como já ficava o sem banco, e o log diz quem corrigir.
           const faltantes = dadosFavorecidoFaltantes(user);
           if (faltantes) {
-            this.logger.warn(`Remessa: favorecido ${user?.id ?? '?'} (${user?.fullName ?? 'sem nome'}) fora do preparo; falta: ${faltantes}`);
+            descartar(ordens[i].id, `favorecido ${user?.id ?? '?'} (${user?.fullName || 'sem nome'}) sem: ${faltantes}`);
             return;
           }
 
@@ -241,9 +248,16 @@ export class RemessaService {
           }
           let detB;
 
+          if (!headerLote) {
+            descartar(ordens[i].id, `favorecido ${user.id}: não foi possível montar o lote do banco ${user.bankCode}`);
+          }
+
           if (headerLote) {
             if (headerLote.formaLancamento === Cnab104FormaLancamento.TED) {
               detB = await this.gerarDetalheAB(headerLote, opa, nsrTed, indevido ? indevido[0] : indevido, pagamentoUnico, numeroDocumentoRef, valorMaximoIndevido);
+              if (detB === null) {
+                descartar(ordens[i].id, `favorecido ${user.id}: o detalhe B não foi gravado`);
+              }
               if (detB !== null) {
                 await this.atualizaStatusRemessa(ordens[i], StatusRemessaEnum.PreparadoParaEnvio);
                 this.logger.debug(`Remessa preparado para: ${user.fullName} - TED`);
@@ -251,6 +265,9 @@ export class RemessaService {
               }
             } else if (headerLote.formaLancamento === Cnab104FormaLancamento.CreditoContaPoupanca) {
               detB = await this.gerarDetalheAB(headerLote, opa, nsrPoupanca, indevido ? indevido[0] : indevido, pagamentoUnico, numeroDocumentoRef, valorMaximoIndevido);
+              if (detB === null) {
+                descartar(ordens[i].id, `favorecido ${user.id}: o detalhe B não foi gravado`);
+              }
               if (detB !== null) {
                 await this.atualizaStatusRemessa(ordens[i], StatusRemessaEnum.PreparadoParaEnvio);
                 this.logger.debug(`Remessa preparado para: ${user.fullName} - Poupança`);
@@ -258,6 +275,9 @@ export class RemessaService {
               }
             } else {
               detB = await this.gerarDetalheAB(headerLote, opa, nsrCC, indevido ? indevido[0] : indevido, pagamentoUnico, numeroDocumentoRef, valorMaximoIndevido);
+              if (detB === null) {
+                descartar(ordens[i].id, `favorecido ${user.id}: o detalhe B não foi gravado`);
+              }
               if (detB !== null) {
                 await this.atualizaStatusRemessa(ordens[i], StatusRemessaEnum.PreparadoParaEnvio);
                 this.logger.debug(`Remessa preparado para: ${user.fullName} - CC`);
@@ -268,6 +288,7 @@ export class RemessaService {
         }
       }
     }
+    return descartes;
   }
 
   //PEGA INFORMAÇÕS DAS TABELAS CNAB E GERA O TXT PARA ENVIAR PARA O BANCO

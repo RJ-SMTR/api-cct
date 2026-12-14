@@ -45,9 +45,26 @@ export class PagamentoGuardadorService {
     const tiposAtualizados = await this.pagamentoGuardadorRepository.sincronizarTipoContaHistorico(dataPagamento, dataInicio, dataFim);
     this.logger.log(`Guardadores agrupados (${tiposAtualizados} histórico(s) com tipo de conta ajustado)`);
 
-    await this.remessaService.prepararRemessa(dataInicio, dataFim, dataPagamento, [], false, undefined, undefined, false, undefined, opcoesIndevido);
+    const descartes = await this.remessaService.prepararRemessa(dataInicio, dataFim, dataPagamento, [], false, undefined, undefined, false, undefined, opcoesIndevido);
+    await this.registrarForaDaRemessa(dataPagamento, dataInicio, dataFim, descartes);
 
     return (await this.pagamentoGuardadorRepository.listarPreparados(dataPagamento, { dataInicio, dataFim })) as IPagamentoGuardadorPreparado[];
+  }
+
+  /** Uma linha de log por agrupamento que ficou fora do arquivo, com o motivo. Só registra: nunca derruba o preparo. */
+  private async registrarForaDaRemessa(dataPagamento: Date, dataInicio: Date, dataFim: Date, descartes?: Map<number, string>): Promise<void> {
+    try {
+      const fora = await this.pagamentoGuardadorRepository.listarForaDaRemessa(dataPagamento, dataInicio, dataFim);
+      for (const item of fora) {
+        const motivo =
+          descartes?.get(Number(item.agrupamentoId)) ??
+          (item.temHistoricoCriado ? 'não foi selecionado para a remessa' : 'agrupamento sem histórico "Criado", a remessa não o enxerga');
+        this.logger.warn(`Fora da remessa: favorecido ${item.userId} (${item.nome || 'sem nome'}), agrupamento ${item.agrupamentoId}, R$ ${Number(item.valor).toFixed(2)}: ${motivo}`);
+      }
+      if (fora.length) this.logger.warn(`Fora da remessa: ${fora.length} agrupamento(s) neste preparo de guardadores`);
+    } catch (error) {
+      this.logger.error(`Não foi possível registrar o que ficou fora da remessa: ${error?.message}`, error?.stack);
+    }
   }
 
   /** Preparados de hoje (dataPagamento = hoje), sem depender do período usado no preparo. */

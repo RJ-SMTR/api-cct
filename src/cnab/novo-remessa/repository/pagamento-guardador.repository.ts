@@ -20,6 +20,14 @@ export interface IPagamentoGuardadorPreparado {
   valorBi: number;
 }
 
+export interface IForaDaRemessa {
+  agrupamentoId: number;
+  userId: number;
+  nome: string | null;
+  valor: number;
+  temHistoricoCriado: boolean;
+}
+
 export interface IPagamentoGuardadorPreparadoPaginado {
   data: IPagamentoGuardadorPreparado[];
   count: number;
@@ -44,6 +52,25 @@ export class PagamentoGuardadorRepository {
     private auditoriaRepository: Repository<DetalheAValorLancamentoAuditoria>,
     private readonly dataSource: DataSource,
   ) {}
+
+  /** Agrupamentos deste preparo que não geraram detalhe no arquivo (ficariam sem pagar sem ninguém perceber). */
+  public async listarForaDaRemessa(dataPagamento: Date, dataInicio: Date, dataFim: Date): Promise<IForaDaRemessa[]> {
+    return this.dataSource.query(
+      `SELECT DISTINCT opa.id AS "agrupamentoId", op."userId" AS "userId", u."fullName" AS "nome", opa."valorTotal"::float AS "valor",
+              EXISTS (SELECT 1 FROM ordem_pagamento_agrupado_historico h WHERE h."ordemPagamentoAgrupadoId" = opa.id AND h."statusRemessa" = 0) AS "temHistoricoCriado"
+         FROM ordem_pagamento_guardador op
+         INNER JOIN ordem_pagamento_agrupado opa ON opa.id = op."ordemPagamentoAgrupadoId"
+         LEFT JOIN public."user" u ON u.id = op."userId"
+        WHERE opa."dataPagamento" = $1
+          AND opa."ordemPagamentoAgrupadoId" IS NULL
+          AND date_trunc('day', op."dataOrdem") BETWEEN $2 AND $3
+          AND NOT EXISTS (SELECT 1 FROM ordem_pagamento_agrupado_historico h
+                            INNER JOIN detalhe_a da ON da."ordemPagamentoAgrupadoHistoricoId" = h.id
+                           WHERE h."ordemPagamentoAgrupadoId" = opa.id)
+        ORDER BY opa.id`,
+      [formatDateISODate(dataPagamento), formatDateISODate(dataInicio), formatDateISODate(dataFim)],
+    );
+  }
 
   public async listarPreparados(
     dataPagamento: Date,
