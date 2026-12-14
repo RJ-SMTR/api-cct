@@ -62,9 +62,12 @@ export class OrdemPagamentoAgrupadoRepository {
     }
     if (idsFavorecidos?.length) {
       // Preparo restrito a favorecidos: o pai de outra pessoa não pode entrar no arquivo.
-      queryPai = queryPai + ` and EXISTS (SELECT 1 FROM ordem_pagamento_agrupado f
-        JOIN ordem_pagamento o ON o."ordemPagamentoAgrupadoId" = f.id
-        WHERE f."ordemPagamentoAgrupadoId" = opa.id AND o."userId" IN (${idsFavorecidos.map(Number).join(',')}))`;
+      // O mesmo vale para permissionário (ordem_pagamento) e guardador (ordem_pagamento_guardador).
+      const ids = idsFavorecidos.map(Number).join(',');
+      const temOrdemDoFavorecido = (tabela: string) => `EXISTS (SELECT 1 FROM ordem_pagamento_agrupado f
+        JOIN ${tabela} o ON o."ordemPagamentoAgrupadoId" = f.id
+        WHERE f."ordemPagamentoAgrupadoId" = opa.id AND o."userId" IN (${ids}))`;
+      queryPai = queryPai + ` and (${temOrdemDoFavorecido('ordem_pagamento')} OR ${temOrdemDoFavorecido('ordem_pagamento_guardador')})`;
     }
     const queryRunnerPai = this.dataSource.createQueryRunner();
     await queryRunnerPai.connect();

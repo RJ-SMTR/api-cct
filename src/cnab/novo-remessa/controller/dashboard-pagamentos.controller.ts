@@ -1,12 +1,14 @@
-import { Controller, Get, HttpCode, HttpStatus, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Put, Query, Request, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Roles } from 'src/roles/roles.decorator';
 import { RoleEnum } from 'src/roles/roles.enum';
 import { RolesGuard } from 'src/roles/roles.guard';
 import { Telas } from 'src/roles/telas.decorator';
-import { DashboardPagamentosDetalheQueryDto, DashboardPagamentosResumoQueryDto } from '../dto/dashboard-pagamentos.dto';
+import { IRequest } from 'src/utils/interfaces/request.interface';
+import { DashboardPagamentosDetalheQueryDto, DashboardPagamentosResumoQueryDto, DescontoGrupoPagamentoDto, ProximoPagamentoQueryDto } from '../dto/dashboard-pagamentos.dto';
 import { DashboardPagamentosService } from '../service/dashboard-pagamentos.service';
+import { ProximoPagamentoService } from '../service/proximo-pagamento.service';
 
 @ApiTags('DashboardPagamentos')
 @Controller({
@@ -15,7 +17,10 @@ import { DashboardPagamentosService } from '../service/dashboard-pagamentos.serv
 })
 @Telas('dashboard-pagamentos')
 export class DashboardPagamentosController {
-  constructor(private readonly dashboardPagamentosService: DashboardPagamentosService) {}
+  constructor(
+    private readonly dashboardPagamentosService: DashboardPagamentosService,
+    private readonly proximoPagamentoService: ProximoPagamentoService,
+  ) {}
 
   /** Conta Bilhetagem, Conta Rotativo e Conta CETT: pago, não pago e em aberto por consórcio/modal, com motivos. */
   @Get('resumo')
@@ -45,5 +50,26 @@ export class DashboardPagamentosController {
   @HttpCode(HttpStatus.OK)
   async exportar(@Query() query: DashboardPagamentosDetalheQueryDto) {
     return this.dashboardPagamentosService.exportar(query);
+  }
+
+  /** Quanto as contas Bilhetagem e CETT precisam ter no próximo pagamento pendente (ou no ciclo de `data`), por consórcio/modal. */
+  @Get('proximo-pagamento')
+  @Roles(RoleEnum.master, RoleEnum.admin)
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  async proximoPagamento(@Query() query: ProximoPagamentoQueryDto) {
+    return this.proximoPagamentoService.proximoPagamento({ data: query.data, hoje: query.hoje });
+  }
+
+  /** Grava o desconto de um consórcio/modal a partir do ciclo de `data` (histórico) e devolve o ciclo recalculado. */
+  @Put('proximo-pagamento/desconto')
+  @Roles(RoleEnum.master, RoleEnum.admin)
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  async salvarDesconto(@Body() body: DescontoGrupoPagamentoDto, @Request() request: IRequest) {
+    const usuarioId = Number(request.user?.id);
+    return this.proximoPagamentoService.salvarDesconto(body, Number.isFinite(usuarioId) && usuarioId > 0 ? usuarioId : null);
   }
 }

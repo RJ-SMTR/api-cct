@@ -70,19 +70,16 @@ export class PagamentoPendenteService {
   /**
    * Agrupa os pendentes do período (as procedures criam o agrupamento "pai" do dia) e prepara o remessa
    * (HeaderArquivo/HeaderLote/DetalheA/DetalheB), sem gerar o TXT nem enviar ao banco.
-   * Com `userId`, só as pendências desse permissionário, em um arquivo que contém apenas ele.
+   * Com `userId`, só as pendências desse permissionário ou guardador, em um arquivo que contém apenas ele.
    */
   async prepararPagamentos(tipo: TipoPendente, dataInicio: Date, dataFim: Date, userId?: number): Promise<IPagamentoPendentePreparado[]> {
-    if (userId && tipo !== 'permissionarios') {
-      throw new HttpException({ error: 'O preparo individual vale só para permissionários.' }, HttpStatus.BAD_REQUEST);
-    }
     return this.exclusivo(tipo, 'preparar', async () => {
       const idsFavorecidos = userId ? [String(userId)] : undefined;
       if (userId) {
-        await this.favorecidoRepository.exigirApto(userId);
+        await this.favorecidoRepository.exigirApto(userId, tipo);
         if (await this.favorecidoRepository.temRemessaAberta(HeaderArquivoStatus._2_remessaGerado, this.headerName(tipo))) {
           throw new HttpException(
-            { error: 'Já existe uma remessa preparada e não enviada (Modais ou Pendentes). Envie ou limpe o preparo antes de preparar um permissionário.' },
+            { error: `Já existe uma remessa preparada e não enviada (${tipo === 'permissionarios' ? 'Modais' : 'Guardadores'} ou Pendentes). Envie ou limpe o preparo antes de preparar uma pessoa só.` },
             HttpStatus.CONFLICT,
           );
         }
@@ -91,7 +88,7 @@ export class PagamentoPendenteService {
       if (tipo === 'permissionarios') {
         await this.ordemPagamentoAgrupadoService.prepararPagamentoAgrupadosPendentes(dataInicio, dataFim, dataPagamento, 'contaBilhetagem', idsFavorecidos);
       } else {
-        await this.ordemPagamentoAgrupadoService.prepararPagamentoAgrupadosGuardadorPendentes(dataInicio, dataFim, dataPagamento, 'contaRotativo');
+        await this.ordemPagamentoAgrupadoService.prepararPagamentoAgrupadosGuardadorPendentes(dataInicio, dataFim, dataPagamento, 'contaRotativo', idsFavorecidos);
       }
       const tiposAtualizados = await this.pendenteRepository.sincronizarTipoContaHistorico(tipo, dataPagamento);
       this.logger.log(`Pendentes ${tipo} agrupados (${tiposAtualizados} histórico(s) com tipo de conta ajustado)`);
@@ -109,8 +106,8 @@ export class PagamentoPendenteService {
     });
   }
 
-  async buscarFavorecidos(busca: string): Promise<IFavorecidoPendente[]> {
-    return this.favorecidoRepository.buscar(busca);
+  async buscarFavorecidos(tipo: TipoPendente, busca: string): Promise<IFavorecidoPendente[]> {
+    return this.favorecidoRepository.buscar(busca, tipo);
   }
 
   async listarPreparados(tipo: TipoPendente): Promise<IPagamentoPendentePreparado[]> {

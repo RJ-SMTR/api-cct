@@ -118,12 +118,27 @@ export class AuthService {
       );
     }
 
+    this.exigirUsuarioAtivo(user);
+
     const token = this.jwtService.sign({
       id: user.id,
       role: user.role,
     });
 
     return { token, user };
+  }
+
+  /** Usuário inativo não entra no sistema (só o status inativo bloqueia; cadastro sem status segue como era). */
+  private exigirUsuarioAtivo(user: User): void {
+    if (user.status?.id === StatusEnum.inactive) {
+      throw new HttpException(
+        {
+          error: HttpStatusMessage.UNAUTHORIZED,
+          details: { status: 'notActive' },
+        },
+        HttpStatus.UNAUTHORIZED,
+      );
+    }
   }
 
   async validateCpfLogin(loginDto: AuthCpfLoginDto): Promise<LoginResponseType> {
@@ -178,6 +193,8 @@ export class AuthService {
         HttpStatus.UNAUTHORIZED,
       );
     }
+
+    this.exigirUsuarioAtivo(user);
 
     const token = this.jwtService.sign({
       id: user.id,
@@ -244,6 +261,8 @@ export class AuthService {
         HttpStatus.UNAUTHORIZED,
       );
     }
+
+    this.exigirUsuarioAtivo(user);
 
     const jwtToken = this.jwtService.sign({
       id: user.id,

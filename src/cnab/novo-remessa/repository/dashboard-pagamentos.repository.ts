@@ -6,6 +6,7 @@ import {
   PAGADOR_ID_POR_CONTA,
   SituacaoDashboard,
   sqlNormalizarGrupo,
+  sqlUserIdFavorecido,
 } from '../service/dashboard-pagamentos.utils';
 
 export interface FiltroPeriodo {
@@ -224,13 +225,14 @@ export class DashboardPagamentosRepository {
     return [periodo.dataInicio, periodo.dataFim, contas.map((c) => PAGADOR_ID_POR_CONTA[c])];
   }
 
+  /** Uma linha por conta x grupo x situação x motivo x dia de vencimento (o dia alimenta o gráfico "Por dia"). */
   async resumo(periodo: FiltroPeriodo): Promise<LinhaResumo[]> {
     const sql = `
       WITH ${this.cteClassificado()}
-      SELECT conta, COALESCE(grupo, 'Outros') AS grupo, situacao, motivo,
+      SELECT conta, COALESCE(grupo, 'Outros') AS grupo, situacao, motivo, to_char(data, 'YYYY-MM-DD') AS data,
              count(*)::int AS qtd, COALESCE(sum(valor), 0)::numeric(18,2) AS valor
       FROM classificado
-      GROUP BY conta, COALESCE(grupo, 'Outros'), situacao, motivo`;
+      GROUP BY conta, COALESCE(grupo, 'Outros'), situacao, motivo, data`;
     return this.dataSource.query(sql, this.params(periodo, ['bilhetagem', 'rotativo', 'cett']));
   }
 
@@ -290,27 +292,7 @@ export class DashboardPagamentosRepository {
 
   /** `LEFT JOIN "user" u` do favorecido de um pagamento `p` (resolvido pelas ordens ligadas ao agrupado). */
   private joinFavorecido(): string {
-    return `LEFT JOIN "user" u ON u.id = (
-         CASE p.pagador_id
-           WHEN ${PAGADOR_ID_POR_CONTA.bilhetagem} THEN COALESCE(
-             (SELECT op."userId" FROM ordem_pagamento op WHERE op."ordemPagamentoAgrupadoId" = p.agrupado_id AND op."userId" IS NOT NULL LIMIT 1),
-             -- Pagamento de pendentes: o agrupado é o "pai" e as ordens ficam nas filhas.
-             (SELECT op."userId" FROM ordem_pagamento_agrupado f
-                JOIN ordem_pagamento op ON op."ordemPagamentoAgrupadoId" = f.id
-               WHERE f."ordemPagamentoAgrupadoId" = p.agrupado_id AND op."userId" IS NOT NULL LIMIT 1))
-           WHEN ${PAGADOR_ID_POR_CONTA.rotativo} THEN COALESCE(
-             (SELECT g."userId" FROM ordem_pagamento_guardador g WHERE g."ordemPagamentoAgrupadoId" = p.agrupado_id LIMIT 1),
-             (SELECT g."userId" FROM ordem_pagamento_agrupado f
-                JOIN ordem_pagamento_guardador g ON g."ordemPagamentoAgrupadoId" = f.id
-               WHERE f."ordemPagamentoAgrupadoId" = p.agrupado_id LIMIT 1))
-           WHEN ${PAGADOR_ID_POR_CONTA.cett} THEN COALESCE(
-             (SELECT op."userId" FROM ordem_pagamento op WHERE op."ordemPagamentoAgrupadoGratuidadeId" = p.agrupado_id AND op."userId" IS NOT NULL LIMIT 1),
-             -- Gratuidade pendente: as ordens ficam nas filhas.
-             (SELECT op."userId" FROM ordem_pagamento_agrupado f
-                JOIN ordem_pagamento op ON op."ordemPagamentoAgrupadoGratuidadeId" = f.id
-               WHERE f."ordemPagamentoAgrupadoId" = p.agrupado_id AND op."userId" IS NOT NULL LIMIT 1),
-             (SELECT u2.id FROM "user" u2 WHERE u2."cpfCnpj" = (SELECT x."operadoraCpfCnpj" FROM ordem_pagamento_unico x WHERE x."idOrdemPagamento" = p.agrupado_id::text LIMIT 1) LIMIT 1))
-         END)`;
+    return `LEFT JOIN "user" u ON u.id = (${sqlUserIdFavorecido('p.pagador_id', 'p.agrupado_id')})`;
   }
 
   /**

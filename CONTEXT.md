@@ -236,6 +236,18 @@ Achados de 2026-11-03, validando "todos os status" em três janelas de data (64,
 - **Endpoint sem checagem de papel** _(a confirmar)_: `GET /cnab/relatorio/extrato` só exige `AuthGuard('jwt')`, sem `@Roles` — qualquer usuário autenticado vê saldo inicial e lançamentos bancários da Prefeitura. Não confirmado se é intencional.
 - **Filtro `operacao` compara texto livre exato, sem enum no backend** _(a confirmar)_: `descricaoHistoricoBanco = ANY($1::text[])`, sem tabela/lista de valores possíveis em `relatorio/`. Não confirmado de onde o `app-cct` tira as opções mostradas no filtro.
 
+### Conciliação do extrato bancário (`extrato-contas/detalhe`)
+
+Detalhes em ADR 0024 (2026-12-10). Nada no banco liga `extrato_detalhe_e` a `detalhe_a`, então a conciliação casa pela conta (pagador), pela data de vencimento e pelo valor.
+
+- **Saída** (`PAGAMENTO A FORNECEDOR`/`PAG FORNEC`, débito): o banco lança um bloco = `header_arquivo` × (TED `41` | crédito em conta `01`+`05`). Às vezes junta blocos do mesmo dia numa linha só. O valor inclui os pagamentos que voltam depois como devolução.
+- O bloco não leva os rejeitados antes do débito (status 4, ocorrência diferente de `02`).
+- O bloco não leva a parte da Intersul, que vira um `DEBITO AUTORIZADO` separado: 5% do valor cheio desde 09/2026 (às vezes debitado dias depois) e, de 03 a 08/2026, o valor do débito do mesmo dia.
+- **Devolução** (`DEVOLUCAO DE TED`/`EST PG FOR`, crédito): um `detalhe_a` do mesmo pagador, no mesmo dia e com o mesmo valor, com status 4 (ocorrência diferente de `00`/`BD`) ou 5.
+- O status 5 conta como devolução porque a pendência paga sobrescreve o motivo para `00` e a tabela `ocorrencia` fica vazia.
+- Valores repetidos no dia não têm como ser desempatados: a resposta marca `ambiguo` e lista todos.
+- **Fluxo antigo** (até 02/2025, sobretudo 2024): o `detalhe_a` não tem `ordem_pagamento_agrupado_historico`. A ocorrência do retorno fica só em `detalhe_a.ocorrenciasCnab`: `00` pago, `02` devolvido (vira `EST PG FOR`), `AL`/`AE`/`AM` rejeitado antes do débito. Um arquivo todo rejeitado não entra em nenhuma saída. Vale para as contas Bilhetagem e CETT (adendo de 2026-12-14 no ADR 0024).
+
 ### Pagamento
 
 - **Janelas de pagamento.** Ordens de sexta a segunda são pagas na terça seguinte; ordens de terça a quinta são pagas na sexta seguinte (`calcularPeriodoPagamento`, `src/cron-jobs/cron-jobs.service.ts`). Vale para modais e consórcios (confirmado por Matthew em 2026-09-30).
@@ -248,6 +260,19 @@ Achados de 2026-11-03, validando "todos os status" em três janelas de data (64,
 - **Sincronismo de transações com ordens.** Cada transação é associada à primeira ordem: ordem de D1, depois D2, depois D3 a D6; havendo duplicidade, vale a criada mais recentemente (`ItemTransacao.id` maior); ordens canceladas (status 5) são ignoradas (`docs/bilhetagem/sincronismo`).
 - **Pagamento indevido.** Ao surgir nova ordem, o valor primeiro é abatido do saldo em `pagamento_indevido`; só o que sobrar sai dos fundos da Prefeitura; o favorecido vê a mensagem "T1 - Pagamento indevido" (`docs/bilhetagem/pagamentos-indevidos`; a remessa consulta o saldo por nome do favorecido em `PagamentoIndevidoService.findByNome`).
 - **Retorno e extrato** são lidos do SFTP a cada 30 minutos (`*/30 * * * *`). O retorno é casado com o `DetalheA` pelo CPF/CNPJ do `DetalheB` e pelo valor do lançamento, e não por id. Pelos comentários do código, não devem rodar enquanto a remessa é gerada.
+
+### Próximo pagamento (Dashboard de Pagamentos)
+
+Decisões de 2026-12-03 (Rayanne), validadas no banco local restaurado do dump de produção de 23/11/2026. Spec: claude.ai/artifact/51Dbuwk8Gp9saHcQfcJ58Z.
+
+- **O que a tela responde:** quanto cada conta pagadora precisa ter no próximo pagamento, por consórcio/modal. Só **Bilhetagem** (consórcios e modais) e **CETT** (gratuidade dos modais). Rotativo (guardador) e pagamento único ficam fora.
+- **Sem saldo na v1.** O sistema não tem saldo das contas pagadoras: a conta Bilhetagem (`000600071084`) nunca recebeu extrato; o extrato da CETT chega gravado como `006000071083` (o `PagadorContaEnum.CETT` é `000600071083`) e parou em 01/01/2026; o único extrato recente é da conta `000575278026` (Secretaria Municipal de Transportes), com saldo sempre 0,00. Saldo e folga ficam para quando a Caixa enviar o extrato das contas.
+- **O valor vem da soma das ordens do ciclo, não das OPAs.** Na véspera só os modais estão agrupados (cerca de 18% da Bilhetagem): os consórcios são agrupados no dia do pagamento. A soma de `ordem_pagamento.valor` por `dataOrdem` bate com as OPAs do dia seguinte (consórcios de 13 a 16/11: R$ 19.900.653 em ordens × R$ 19.900.654 em OPAs). Para a CETT, soma de `valorGratuidade` dos modais (a gratuidade só é agrupada no dia da remessa); ficou de 0,04% a 0,07% acima do remetido.
+- **O valor da véspera é final.** As ordens vêm da Jaé e só mudam depois se houver erro de processamento lá (confirmado por Rayanne, 2026-12-03).
+- **Data de pagamento vem da OPA.** Usa a data mais frequente em `ordem_pagamento_agrupado.dataPagamento` das OPAs da Bilhetagem das ordens do ciclo; os modais são agrupados ao longo do ciclo, então ela existe desde o primeiro dia. Só sem nenhuma OPA usa a data de `calcularPeriodoPagamento`, como "prevista". Motivo: em feriado elas diferem. O ciclo de 17 a 19/11/2026 seria pago na sexta 20/11 (Consciência Negra) e foi gravado para a segunda 23/11, e a terça 24/11 manteve o próprio ciclo.
+- **Qual pagamento mostrar por padrão:** o primeiro ainda pendente entre o ciclo anterior e o atual. O do ciclo anterior vale se a data de pagamento dele é depois de hoje, ou é hoje e nenhuma OPA dele foi enviada ao banco (`statusRemessa` ≥ 1). Sem isso, em 21 e 22/11/2026 a tela mostraria o pagamento de 24/11 e esconderia o de 23/11. "Hoje" é a data de Brasília.
+- **O remetido pode ser menor que a previsão.** Em 17/11/2026 a remessa da Bilhetagem saiu 1,8% abaixo das OPAs, só em Santa Cruz, Internorte e Transcarioca (abatimentos). Nenhuma pendência de outro ciclo entrou nos pagamentos de 10, 13 e 17/11.
+- **Nunca houve rejeição por saldo insuficiente** (`HF`) em nenhuma conta; as rejeições são `02`, `AL`, `HO`, `AM` e `AR`.
 
 ### Lançamento financeiro
 

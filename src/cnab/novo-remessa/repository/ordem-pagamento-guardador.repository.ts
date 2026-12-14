@@ -104,11 +104,13 @@ export class OrdemPagamentoGuardadorRepository {
   }
 
   /** Reagrupa as ordens de guardador que ja foram para remessa e falharam (pendencia). */
-  public async agruparOrdensDePagamentoGuardadorPendentes(dataInicial: Date, dataFinal: Date, dataPgto: Date, pagador: PagadorDTO): Promise<void> {
+  public async agruparOrdensDePagamentoGuardadorPendentes(dataInicial: Date, dataFinal: Date, dataPgto: Date, pagador: PagadorDTO, idsFavorecidos?: string[]): Promise<void> {
     const dtInicialStr = dataInicial.toISOString().split('T')[0];
     const dtFinalStr = dataFinal.toISOString().split('T')[0];
     const dtPgtoStr = dataPgto.toISOString().split('T')[0];
-    await this.ordemPagamentoGuardadorRepository.query(`CALL P_AGRUPAR_ORDENS_GUARDADOR_PENDENTE($1, $2, $3, $4)`, [`${dtInicialStr} 00:00:00`, `${dtFinalStr} 23:59:59`, dtPgtoStr, pagador.id]);
+    // NULL = todos os guardadores.
+    const idsFavorecidosParam = idsFavorecidos?.length ? `{${idsFavorecidos.map(Number).join(',')}}` : null;
+    await this.ordemPagamentoGuardadorRepository.query(`CALL P_AGRUPAR_ORDENS_GUARDADOR_PENDENTE($1, $2, $3, $4, $5)`, [`${dtInicialStr} 00:00:00`, `${dtFinalStr} 23:59:59`, dtPgtoStr, pagador.id, idsFavorecidosParam]);
   }
 
 

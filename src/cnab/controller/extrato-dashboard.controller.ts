@@ -1,10 +1,11 @@
-import { Controller, Get, HttpCode, HttpStatus, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Roles } from 'src/roles/roles.decorator';
 import { RoleEnum } from 'src/roles/roles.enum';
 import { RolesGuard } from 'src/roles/roles.guard';
 import { Telas } from 'src/roles/telas.decorator';
+import { ExtratoConciliacaoService } from '../service/extrato/extrato-conciliacao.service';
 import { ExtratoDashboardService, FiltroDetalheExtrato } from '../service/extrato/extrato-dashboard.service';
 import { ContaExtrato } from '../service/extrato/extrato-dashboard.utils';
 
@@ -28,7 +29,10 @@ const filtroDaQuery = (q: Record<string, string>): FiltroDetalheExtrato => ({
 @ApiBearerAuth()
 @Telas('extrato-contas')
 export class ExtratoDashboardController {
-  constructor(private readonly service: ExtratoDashboardService) {}
+  constructor(
+    private readonly service: ExtratoDashboardService,
+    private readonly conciliacaoService: ExtratoConciliacaoService,
+  ) {}
 
   /** Entradas, saídas, movimento por dia e por histórico de cada conta no período. */
   @Get('resumo')
@@ -48,5 +52,12 @@ export class ExtratoDashboardController {
   @HttpCode(HttpStatus.OK)
   exportar(@Query() q: Record<string, string>) {
     return this.service.exportar(filtroDaQuery(q));
+  }
+
+  /** Pagamentos que compõem uma saída de pagamentos ou uma devolução de TED do extrato (ADR 0024). */
+  @Get('conciliacao/:id')
+  @HttpCode(HttpStatus.OK)
+  conciliacao(@Param('id', ParseIntPipe) id: number) {
+    return this.conciliacaoService.conciliar(id);
   }
 }

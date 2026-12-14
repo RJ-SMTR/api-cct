@@ -6,6 +6,7 @@ import { formatDateISODate } from 'src/utils/date-utils';
 import { HeaderArquivoStatus, HeaderName } from 'src/cnab/enums/pagamento/header-arquivo-status.enum';
 import { StatusRemessaEnum } from 'src/cnab/enums/novo-remessa/status-remessa.enum';
 import { DetalheAValorLancamentoAuditoria } from 'src/cnab/entity/pagamento/detalhe-a-valor-lancamento-auditoria.entity';
+import { semPagamentoEnviado } from './sem-pagamento-enviado.sql';
 
 export interface IPagamentoConsorcioPreparado {
   detalheAId: number;
@@ -259,6 +260,7 @@ export class PagamentoConsorcioRepository {
         WHERE opa."dataPagamento" = $1
           AND op."nomeConsorcio" = ANY($2)
           AND oph."statusRemessa" = $3
+          AND ${semPagamentoEnviado('opa.id')}
         `,
         [dtPagamentoStr, consorcios, StatusRemessaEnum.PreparadoParaEnvio],
       );
