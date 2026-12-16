@@ -1,5 +1,5 @@
 import { calcularDescontosDoPreparo } from './desconto-consorcio.utils';
-import { ContaProximoPagamentoResposta, DescontoConsorcioCiclo, cicloDoDia, ciclosCandidatos, descontoEmCentavos, escolherCiclo, hojeEmBrasilia, montarContas, percentualDoValorFinal, somarDias } from './proximo-pagamento.utils';
+import { ContaProximoPagamentoResposta, DescontoConsorcioCiclo, cicloDoDia, ciclosCandidatos, escolherCiclo, hojeEmBrasilia, montarContas, somarDias } from './proximo-pagamento.utils';
 
 describe('proximo-pagamento.utils', () => {
   describe('hojeEmBrasilia', () => {
@@ -174,38 +174,6 @@ describe('proximo-pagamento.utils', () => {
       expect(grupo.foraDaRemessa).toBe(preparo.excluidos.length === 1);
       expect(grupo.totalComDesconto).toBe(preparo.valores.get(1)?.efetivado ?? 0);
       expect(grupo.totalComDesconto - grupo.debitoAParte).toBeCloseTo(preparo.valores.get(1)?.lancamento ?? 0, 2);
-    });
-  });
-
-  describe('desconto a partir do valor final', () => {
-    it.each([
-      [4290023.18, 4075522.02],
-      [3678659.65, 3494726.67],
-      [1000.01, 950.01],
-      [0.03, 0.01],
-      [123456789.99, 0.01],
-      [5000, 5000],
-      [5000, 0],
-    ])('total %p typed as %p comes back to exactly the typed cents', (total, valorFinal) => {
-      const percentual = percentualDoValorFinal(total, valorFinal);
-      const totalCentavos = Math.round(total * 100);
-      expect(totalCentavos - descontoEmCentavos(totalCentavos, percentual)).toBe(Math.round(valorFinal * 100));
-    });
-
-    it('5% of Intersul: 100.000,00 typed as 95.000,00 is stored as 5%', () => {
-      expect(percentualDoValorFinal(100000, 95000)).toBe(5);
-    });
-
-    it('rejects a final value above the total, below zero, or a group without value', () => {
-      expect(() => percentualDoValorFinal(100, 100.01)).toThrow();
-      expect(() => percentualDoValorFinal(100, -1)).toThrow();
-      expect(() => percentualDoValorFinal(0, 0)).toThrow();
-    });
-
-    it('never discounts more than the total nor anything without a positive percent', () => {
-      expect(descontoEmCentavos(1000, 100)).toBe(1000);
-      expect(descontoEmCentavos(1000, 0)).toBe(0);
-      expect(descontoEmCentavos(0, 5)).toBe(0);
     });
   });
 });

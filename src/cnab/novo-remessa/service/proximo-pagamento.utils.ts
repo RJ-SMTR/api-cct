@@ -131,27 +131,6 @@ export interface ContaProximoPagamentoResposta {
 
 const reais = (cents: number) => cents / 100;
 
-/** Discount in cents of `percentual`% over `totalCentavos`, rounded to the nearest cent. */
-export function descontoEmCentavos(totalCentavos: number, percentual: number): number {
-  if (!(percentual > 0) || totalCentavos <= 0) return 0;
-  return Math.min(totalCentavos, Math.round((totalCentavos * percentual) / 100));
-}
-
-/** Casas decimais gravadas em `desconto_grupo_pagamento.percentual`. */
-export const CASAS_PERCENTUAL = 12;
-
-/**
- * Percent that turns `total` into `valorFinal` (both in R$). Rounded to `CASAS_PERCENTUAL` decimals, which is enough
- * for `descontoEmCentavos` to give back exactly `total - valorFinal` cents on any realistic total.
- */
-export function percentualDoValorFinal(total: number, valorFinal: number): number {
-  const totalCentavos = centavos(total);
-  const finalCentavos = centavos(valorFinal);
-  if (totalCentavos <= 0) throw new Error('Grupo sem valor no ciclo: não há como calcular o desconto.');
-  if (finalCentavos < 0 || finalCentavos > totalCentavos) throw new Error('O valor final deve ficar entre zero e o valor do grupo.');
-  return Number((((totalCentavos - finalCentavos) * 100) / totalCentavos).toFixed(CASAS_PERCENTUAL));
-}
-
 const comDigito = (numero: string | null, digito: string | null) => (numero ? (digito ? `${numero}-${digito}` : numero) : null);
 
 /**
