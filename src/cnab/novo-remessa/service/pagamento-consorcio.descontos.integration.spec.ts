@@ -29,8 +29,10 @@ import { TypeOrmConfigService } from 'src/database/typeorm-config.service';
 import { SftpClientService } from 'src/sftp/sftp-client/sftp-client.service';
 import { SftpService } from 'src/sftp/sftp.service';
 import { CustomLogger } from 'src/utils/custom-logger';
+import { getInicioDoDiaBrasilia } from 'src/utils/date-utils';
 import { DataSource, DataSourceOptions } from 'typeorm';
 import { DescontoConsorcioRepository } from '../repository/desconto-consorcio.repository';
+import { PagamentoConsorcioRepository } from '../repository/pagamento-consorcio.repository';
 import { remessaParaRetorno } from '../test/remessa-to-retorno';
 import { DescontoConsorcioService } from './desconto-consorcio.service';
 import { PagamentoConsorcioService } from './pagamento-consorcio.service';
@@ -293,5 +295,33 @@ suite('Pagamento de consórcios com descontos (integração, SFTP/BQ mockados)',
 
     expect((await valores()).Intersul).toMatchObject({ lancado: null, status: 0 });
     expect(await aplicados()).toEqual([]);
+  });
+
+  it('a lista de preparados traz bruto, desconto, líquido e descritivos; a lista dos modais não muda', async () => {
+    await ordem(INTERSUL, 100000);
+    await ordem(VLT, 50);
+    await desconto({ efeito: 'debito_a_parte', descritivo: 'Débito autorizado' });
+    await desconto({ forma: 'valor', quantia: 1000.5 });
+
+    const lista = await preparar();
+
+    expect(lista).toEqual([
+      {
+        detalheAId: expect.any(Number),
+        nomeConsorcio: 'Intersul',
+        nomeUsuario: 'TESTE INTERSUL',
+        valorAgrupado: 100000,
+        valorBi: 93999.5,
+        valorDesconto: 6000.5,
+        descontos: [
+          { descritivo: 'Débito autorizado', efeito: 'debito_a_parte', valor: 5000 },
+          { descritivo: 'Desconto judicial', efeito: 'retido', valor: 1000.5 },
+        ],
+      },
+      { detalheAId: expect.any(Number), nomeConsorcio: 'VLT', nomeUsuario: 'TESTE VLT', valorAgrupado: 50, valorBi: 50, valorDesconto: 0, descontos: [] },
+    ]);
+
+    const semPedirDescontos = (await app.get(PagamentoConsorcioRepository).listarPreparados(getInicioDoDiaBrasilia(), ['VLT'])) as any[];
+    expect(Object.keys(semPedirDescontos[0])).toEqual(['detalheAId', 'nomeConsorcio', 'nomeUsuario', 'valorAgrupado', 'valorBi']);
   });
 });

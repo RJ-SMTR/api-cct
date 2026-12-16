@@ -14,6 +14,15 @@ export interface IPagamentoConsorcioPreparado {
   nomeUsuario: string | null;
   valorAgrupado: number;
   valorBi: number;
+  /** Só na lista de consórcios: total descontado do bruto e cada desconto aplicado. */
+  valorDesconto?: number;
+  descontos?: IDescontoAplicado[];
+}
+
+export interface IDescontoAplicado {
+  descritivo: string;
+  efeito: 'retido' | 'debito_a_parte';
+  valor: number;
 }
 
 export interface IAgruparPorConsorcioResult {
@@ -29,6 +38,8 @@ export interface IListarPreparadosParams {
   page?: number;
   pageSize?: number;
   gratuidade?: boolean;
+  /** Inclui os descontos aplicados (só consórcios têm). */
+  comDescontos?: boolean;
 }
 
 export interface ITotalPorConsorcio {
@@ -80,7 +91,7 @@ export class PagamentoConsorcioRepository {
     consorcios: string[],
     params: IListarPreparadosParams = {},
   ): Promise<IPagamentoConsorcioPreparado[] | IPagamentoConsorcioPreparadoPaginado> {
-    const { dataInicio, dataFim, busca, page, pageSize, gratuidade = false } = params;
+    const { dataInicio, dataFim, busca, page, pageSize, gratuidade = false, comDescontos = false } = params;
     // Agrupamento de Gratuidade navega por "ordemPagamentoAgrupadoGratuidadeId" — independente
     // do agrupamento normal na mesma linha de ordem_pagamento.
     const colunaAgrupamento = gratuidade ? '"ordemPagamentoAgrupadoGratuidadeId"' : '"ordemPagamentoAgrupadoId"';
@@ -102,13 +113,21 @@ export class PagamentoConsorcioRepository {
       conditions.push(`u."fullName" ILIKE $${values.length}`);
     }
 
+    const colunasDesconto = comDescontos
+      ? `,
+        (SELECT COALESCE(SUM(a.valor), 0)::float FROM desconto_consorcio_aplicado a WHERE a.ordem_pagamento_agrupado_id = opa.id) AS "valorDesconto",
+        (SELECT COALESCE(jsonb_agg(jsonb_build_object('descritivo', d.descritivo, 'efeito', d.efeito, 'valor', a.valor) ORDER BY a.ciclo_inicio, d.desconto_id), '[]')
+           FROM desconto_consorcio_aplicado a JOIN desconto_consorcio d ON d.id = a.desconto_consorcio_id
+          WHERE a.ordem_pagamento_agrupado_id = opa.id) AS descontos`
+      : '';
+
     const baseQuery = `
       SELECT DISTINCT
         da.id AS "detalheAId",
         op."nomeConsorcio" AS "nomeConsorcio",
         u."fullName" AS "nomeUsuario",
         opa."valorTotal"::float AS "valorAgrupado",
-        da."valorLancamento"::float AS "valorBi"
+        da."valorLancamento"::float AS "valorBi"${colunasDesconto}
       FROM detalhe_a da
       INNER JOIN ordem_pagamento_agrupado_historico oph ON oph.id = da."ordemPagamentoAgrupadoHistoricoId"
       INNER JOIN ordem_pagamento_agrupado opa ON opa.id = oph."ordemPagamentoAgrupadoId"

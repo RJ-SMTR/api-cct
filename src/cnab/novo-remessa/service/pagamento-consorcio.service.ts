@@ -60,6 +60,7 @@ export class PagamentoConsorcioService {
     return (await this.pagamentoConsorcioRepository.listarPreparados(dataPagamento, CONSORCIOS, {
       dataInicio,
       dataFim,
+      comDescontos: true,
     })) as IPagamentoConsorcioPreparado[];
   }
 
