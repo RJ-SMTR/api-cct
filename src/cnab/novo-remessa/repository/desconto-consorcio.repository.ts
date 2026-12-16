@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { sqlNormalizarGrupo } from '../service/dashboard-pagamentos.utils';
-import { EfeitoDesconto, FormaDesconto } from '../service/desconto-consorcio.utils';
+import { EfeitoDesconto, FormaDesconto, ParcelaAgrupado } from '../service/desconto-consorcio.utils';
 import { DIAS_FOLGA_CAPTURA } from './proximo-pagamento.repository';
 import { semPagamentoEnviado } from './sem-pagamento-enviado.sql';
 
@@ -39,6 +39,7 @@ export interface DescontoAplicado {
   /** Id of the version. */
   id: number;
   agrupadoId: number;
+  cicloInicio: string;
   /** R$. */
   valor: number;
 }
@@ -116,6 +117,24 @@ export class DescontoConsorcioRepository {
     return linha.enviado;
   }
 
+  /** Orders of the payments, added up by consortium and cycle (Friday to Monday, Tuesday to Thursday) of `dataOrdem`. */
+  async parcelasPorCiclo(agrupados: number[]): Promise<ParcelaAgrupado[]> {
+    return this.dataSource.query(
+      `SELECT o.agrupado AS "agrupadoId", o.consorcio,
+              (o.dia - CASE WHEN EXTRACT(DOW FROM o.dia) IN (2, 3, 4) THEN EXTRACT(DOW FROM o.dia)::int - 2
+                            ELSE (EXTRACT(DOW FROM o.dia)::int + 2) % 7 END)::text AS "cicloInicio",
+              SUM(o.valor)::text AS valor, opa."valorTotal"::text AS "valorTotal"
+         FROM (SELECT op."ordemPagamentoAgrupadoId" AS agrupado, ${sqlNormalizarGrupo('op."nomeConsorcio"')} AS consorcio,
+                      COALESCE(op."dataOrdem"::date, op."dataCaptura"::date) AS dia, op.valor
+                 FROM ordem_pagamento op
+                WHERE op."ordemPagamentoAgrupadoId" = ANY($1::integer[])) o
+         JOIN ordem_pagamento_agrupado opa ON opa.id = o.agrupado
+        GROUP BY 1, 2, 3, 5
+        ORDER BY 1, 3`,
+      [agrupados],
+    );
+  }
+
   /** `descontoId`s already taken in the cycle from payments other than `agrupadosIgnorados`. */
   async aplicadosNoCiclo(cicloInicio: string, agrupadosIgnorados: number[]): Promise<number[]> {
     const linhas = await this.dataSource.query(
@@ -130,13 +149,13 @@ export class DescontoConsorcioRepository {
   }
 
   /** Records what was taken from each payment, replacing what an interrupted preparation left in `agrupados`. */
-  async gravarAplicados(cicloInicio: string, agrupados: number[], aplicados: DescontoAplicado[]): Promise<void> {
+  async gravarAplicados(agrupados: number[], aplicados: DescontoAplicado[]): Promise<void> {
     await this.dataSource.transaction(async (manager) => {
-      await manager.query(`DELETE FROM public.desconto_consorcio_aplicado WHERE ciclo_inicio = $1::date AND ordem_pagamento_agrupado_id = ANY($2::integer[])`, [cicloInicio, agrupados]);
+      await manager.query(`DELETE FROM public.desconto_consorcio_aplicado WHERE ordem_pagamento_agrupado_id = ANY($1::integer[])`, [agrupados]);
       await manager.query(
         `INSERT INTO public.desconto_consorcio_aplicado (ciclo_inicio, desconto_consorcio_id, ordem_pagamento_agrupado_id, valor)
-         SELECT $1::date, * FROM unnest($2::integer[], $3::integer[], $4::numeric[])`,
-        [cicloInicio, aplicados.map((a) => a.id), aplicados.map((a) => a.agrupadoId), aplicados.map((a) => a.valor)],
+         SELECT * FROM unnest($1::date[], $2::integer[], $3::integer[], $4::numeric[])`,
+        [aplicados.map((a) => a.cicloInicio), aplicados.map((a) => a.id), aplicados.map((a) => a.agrupadoId), aplicados.map((a) => a.valor)],
       );
     });
   }

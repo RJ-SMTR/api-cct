@@ -2,12 +2,14 @@ import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { UsersService } from 'src/users/users.service';
 import { CustomLogger } from 'src/utils/custom-logger';
-import { getInicioDoDiaBrasilia } from 'src/utils/date-utils';
+import { formatDateISODate, getInicioDoDiaBrasilia } from 'src/utils/date-utils';
 import { DetalheAValorLancamentoAuditoria } from 'src/cnab/entity/pagamento/detalhe-a-valor-lancamento-auditoria.entity';
 import { DetalheARepository } from 'src/cnab/repository/pagamento/detalhe-a.repository';
 import { HeaderName } from 'src/cnab/enums/pagamento/header-arquivo-status.enum';
 import { ICnabInfo } from 'src/cnab/cnab.service';
-import { RemessaService } from './remessa.service';
+import { RemessaService, ValoresPagamento } from './remessa.service';
+import { DescontosDoCiclo, calcularDescontosDoPreparo } from './desconto-consorcio.utils';
+import { DescontoConsorcioRepository } from '../repository/desconto-consorcio.repository';
 import { OrdemPagamentoAgrupadoService } from './ordem-pagamento-agrupado.service';
 import {
   IDetalhamentoPorDia,
@@ -29,6 +31,7 @@ export class PagamentoConsorcioService {
     private pagamentoConsorcioRepository: PagamentoConsorcioRepository,
     private usersService: UsersService,
     private ordemPagamentoAgrupadoService: OrdemPagamentoAgrupadoService,
+    private descontoRepository: DescontoConsorcioRepository,
   ) {}
 
   /**
@@ -36,21 +39,52 @@ export class PagamentoConsorcioService {
    * (só quem tem dados bancários completos em `user`) e prepara o remessa (cria
    * HeaderArquivo/HeaderLote/DetalheA/DetalheB), sem gerar o TXT do CNAB nem enviar
    * para o SFTP do banco — essas duas últimas etapas ficam de fora por decisão de escopo.
+   * O pagamento já nasce com os descontos por consórcio do ciclo (Pagamentos > Descontos).
    */
   async prepararPagamentos(dataInicio: Date, dataFim: Date): Promise<IPagamentoConsorcioPreparado[]> {
     const dataPagamento = getInicioDoDiaBrasilia();
+
+    // Se o cadastro de descontos não puder ser lido, para antes de agrupar: nada é preparado pelo bruto.
+    await this.descontoRepository.vigentes(formatDateISODate(dataFim));
 
     // Agrupamento pela procedure da main (`P_AGRUPAR_ORDENS`), a mesma usada pelos cron jobs.
     await this.ordemPagamentoAgrupadoService.prepararPagamentoAgrupados(dataInicio, dataFim, dataPagamento, 'contaBilhetagem', CONSORCIOS);
     const tiposAtualizados = await this.pagamentoConsorcioRepository.sincronizarTipoContaHistorico(dataPagamento, CONSORCIOS, dataInicio, dataFim);
     this.logger.log(`Consórcios agrupados (${tiposAtualizados} histórico(s) com tipo de conta ajustado)`);
 
-    await this.remessaService.prepararRemessa(dataInicio, dataFim, dataPagamento, CONSORCIOS, false);
+    const valores = await this.aplicarDescontos(dataInicio, dataFim);
+    const descartes = await this.remessaService.prepararRemessa(dataInicio, dataFim, dataPagamento, CONSORCIOS, false, undefined, undefined, false, undefined, undefined, valores);
+    // O que não entrou na remessa não pode consumir o desconto em R$ do ciclo.
+    if (descartes.size) await this.descontoRepository.gravarAplicados([...descartes.keys()], []);
 
     return (await this.pagamentoConsorcioRepository.listarPreparados(dataPagamento, CONSORCIOS, {
       dataInicio,
       dataFim,
     })) as IPagamentoConsorcioPreparado[];
+  }
+
+  /**
+   * Calcula e registra os descontos dos agrupamentos que a remessa vai preparar e devolve o valor de cada um. O consórcio
+   * cujos descontos alcançam o valor é desagrupado e fica fora, com o motivo no log; os demais seguem.
+   */
+  private async aplicarDescontos(dataInicio: Date, dataFim: Date): Promise<Map<number, ValoresPagamento>> {
+    // A mesma seleção de `prepararRemessa`.
+    const agrupados = (await this.ordemPagamentoAgrupadoService.getOrdens(dataInicio, dataFim, CONSORCIOS)).map((a) => Number(a.id));
+    if (!agrupados.length) return new Map();
+
+    const parcelas = await this.descontoRepository.parcelasPorCiclo(agrupados);
+    const ciclos = new Map<string, DescontosDoCiclo>();
+    for (const ciclo of new Set(parcelas.map((p) => p.cicloInicio))) {
+      ciclos.set(ciclo, { vigentes: await this.descontoRepository.vigentes(ciclo), jaAplicados: await this.descontoRepository.aplicadosNoCiclo(ciclo, agrupados) });
+    }
+
+    const { valores, aplicados, excluidos } = calcularDescontosDoPreparo(parcelas, ciclos);
+    await this.descontoRepository.gravarAplicados(agrupados, aplicados);
+    for (const { consorcio, agrupados: fora, motivo } of excluidos) {
+      await this.pagamentoConsorcioRepository.desfazerAgrupamentos(fora);
+      this.logger.warn(`Fora da remessa: ${consorcio}: ${motivo}`);
+    }
+    return valores;
   }
 
   async atualizarValorBi(detalheAId: number, novoValor: number, senha: string, requestUserId: number) {

@@ -1,4 +1,4 @@
-import { calcularDescontos, DescontoVigente } from './desconto-consorcio.utils';
+import { calcularDescontos, calcularDescontosDoPreparo, DescontosDoCiclo, DescontoVigente, ParcelaAgrupado } from './desconto-consorcio.utils';
 
 const desconto = (id: number, parcial: Partial<DescontoVigente>): DescontoVigente => ({ id, descontoId: id, efeito: 'retido', forma: 'percentual', quantia: 5, ...parcial });
 const pagamento = (id: number, bruto: number | string) => ({ id, bruto });
@@ -71,5 +71,69 @@ describe('calcularDescontos', () => {
 
   it('returns nothing to pay nor discount when there are no payments', () => {
     expect(calcularDescontos([], [desconto(10, { forma: 'valor', quantia: 10 })])).toEqual({ excluido: false, bruto: 0, desconto: 0, pagamentos: [] });
+  });
+});
+
+describe('calcularDescontosDoPreparo', () => {
+  const C1 = '2026-12-11';
+  const C2 = '2026-12-15';
+  const parcela = (agrupadoId: number, consorcio: string, cicloInicio: string, valor: number, valorTotal = valor): ParcelaAgrupado => ({ agrupadoId, consorcio, cicloInicio, valor, valorTotal });
+  const ciclo = (vigentes: DescontosDoCiclo['vigentes'] = [], jaAplicados: number[] = []): DescontosDoCiclo => ({ vigentes, jaAplicados });
+
+  it('gives the remessa amount and, for Intersul, the amount after the separate debit', () => {
+    const vigentes = [
+      { ...desconto(10, { efeito: 'debito_a_parte' }), consorcio: 'Intersul' },
+      { ...desconto(11, { forma: 'valor', quantia: 1000 }), consorcio: 'Intersul' },
+    ];
+
+    const r = calcularDescontosDoPreparo([parcela(1, 'Intersul', C2, 100000), parcela(2, 'VLT', C2, 50.5)], new Map([[C2, ciclo(vigentes)]]));
+
+    expect([...r.valores]).toEqual([
+      [1, { lancamento: 94000, efetivado: 99000 }],
+      [2, { lancamento: 50.5, efetivado: 50.5 }],
+    ]);
+    expect(r.aplicados).toEqual([
+      { id: 10, agrupadoId: 1, cicloInicio: C2, valor: 5000 },
+      { id: 11, agrupadoId: 1, cicloInicio: C2, valor: 1000 },
+    ]);
+    expect(r.excluidos).toEqual([]);
+  });
+
+  it('uses the discounts of each cycle when a payment holds orders of two cycles', () => {
+    const ciclos = new Map([
+      [
+        C1,
+        ciclo(
+          [
+            { ...desconto(10, { quantia: 5 }), consorcio: 'VLT' },
+            { ...desconto(12, { forma: 'valor', quantia: 7 }), consorcio: 'VLT' },
+          ],
+          [12],
+        ),
+      ],
+      [C2, ciclo([{ ...desconto(11, { quantia: 6 }), descontoId: 10, consorcio: 'VLT' }])],
+    ]);
+
+    const r = calcularDescontosDoPreparo([parcela(1, 'VLT', C1, 100, 300), parcela(1, 'VLT', C2, 200, 300)], ciclos);
+
+    expect(r.valores.get(1)).toEqual({ lancamento: 283, efetivado: 283 });
+    expect(r.aplicados.map((a) => [a.id, a.cicloInicio, a.valor])).toEqual([
+      [10, C1, 5],
+      [11, C2, 12],
+    ]);
+  });
+
+  it('leaves out, with the reason, only the consortium whose discounts reach the amount', () => {
+    const vigentes = [{ ...desconto(10, { forma: 'valor', quantia: 60 }), consorcio: 'VLT' }];
+
+    const r = calcularDescontosDoPreparo([parcela(1, 'VLT', C2, 20), parcela(2, 'VLT', C2, 40), parcela(3, 'GTU', C2, 30)], new Map([[C2, ciclo(vigentes)]]));
+
+    expect([...r.valores.keys()]).toEqual([3]);
+    expect(r.aplicados).toEqual([]);
+    expect(r.excluidos).toEqual([{ consorcio: 'VLT', agrupados: [1, 2], motivo: 'os descontos do ciclo de 2026-12-15 (R$ 60.00) são maiores ou iguais ao valor (R$ 60.00)' }]);
+  });
+
+  it('fails instead of paying the gross amount when the discounts of a cycle were not read', () => {
+    expect(() => calcularDescontosDoPreparo([parcela(1, 'VLT', C2, 20)], new Map())).toThrow('não foram lidos');
   });
 });

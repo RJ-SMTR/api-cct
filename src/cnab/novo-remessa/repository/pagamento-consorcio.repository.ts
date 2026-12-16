@@ -270,48 +270,73 @@ export class PagamentoConsorcioRepository {
         return { gruposRemovidos: 0, ordensDesvinculadas: 0 };
       }
 
-      const detalheAIds = [...new Set(registros.map((r) => r.detalheAId))];
-      const opaIds = [...new Set(registros.map((r) => r.opaId))];
-      const headerLoteIds = [...new Set(registros.map((r) => r.headerLoteId))];
-      const headerArquivoIds = [...new Set(registros.map((r) => r.headerArquivoId))];
-
-      await queryRunner.query(`DELETE FROM detalhe_a_valor_lancamento_auditoria WHERE "detalheAId" = ANY($1)`, [detalheAIds]);
-      await queryRunner.query(`DELETE FROM detalhe_b WHERE "detalheAId" = ANY($1)`, [detalheAIds]);
-      await queryRunner.query(`DELETE FROM detalhe_a WHERE id = ANY($1)`, [detalheAIds]);
-
-      const ordensDesvinculadas: { id: number }[] = await queryRunner.query(
-        `UPDATE ordem_pagamento SET "ordemPagamentoAgrupadoId" = NULL WHERE "ordemPagamentoAgrupadoId" = ANY($1) RETURNING id`,
-        [opaIds],
-      );
-
-      await queryRunner.query(`DELETE FROM ordem_pagamento_agrupado_historico WHERE "ordemPagamentoAgrupadoId" = ANY($1)`, [opaIds]);
-      await queryRunner.query(`DELETE FROM ordem_pagamento_agrupado WHERE id = ANY($1)`, [opaIds]);
-
-      // Header lote/arquivo só são removidos se ficarem órfãos (sem nenhum outro DetalheA),
-      // já que um mesmo headerArquivo pode ser reaproveitado por outras preparações do dia.
-      for (const headerLoteId of headerLoteIds) {
-        const remaining: { count: string }[] = await queryRunner.query(`SELECT count(*) AS count FROM detalhe_a WHERE "headerLoteId" = $1`, [headerLoteId]);
-        if (Number(remaining[0].count) === 0) {
-          await queryRunner.query(`DELETE FROM header_lote WHERE id = $1`, [headerLoteId]);
-        }
-      }
-      for (const headerArquivoId of headerArquivoIds) {
-        const remaining: { count: string }[] = await queryRunner.query(`SELECT count(*) AS count FROM header_lote WHERE "headerArquivoId" = $1`, [
-          headerArquivoId,
-        ]);
-        if (Number(remaining[0].count) === 0) {
-          await queryRunner.query(`DELETE FROM header_arquivo WHERE id = $1`, [headerArquivoId]);
-        }
-      }
-
+      const resultado = await this.removerAgrupamentos(queryRunner, registros);
       await queryRunner.commitTransaction();
-      return { gruposRemovidos: opaIds.length, ordensDesvinculadas: ordensDesvinculadas.length };
+      return resultado;
     } catch (error) {
       await queryRunner.rollbackTransaction();
       throw error;
     } finally {
       await queryRunner.release();
     }
+  }
+
+  /**
+   * Devolve ao estado "não agrupada" as ordens de agrupamentos que não vão entrar na remessa (descontos maiores ou iguais ao
+   * valor). Só desfaz o que ainda está em "Criado" e fora de arquivo enviado, inclusive o detalhe de um preparo interrompido.
+   */
+  public async desfazerAgrupamentos(agrupados: number[]): Promise<ILimparPreparoResult> {
+    return this.dataSource.transaction(async (manager) => {
+      const registros = await manager.query(
+        `
+        SELECT DISTINCT da.id AS "detalheAId", opa.id AS "opaId", hl.id AS "headerLoteId", hl."headerArquivoId" AS "headerArquivoId"
+        FROM ordem_pagamento_agrupado opa
+        LEFT JOIN ordem_pagamento_agrupado_historico oph ON oph."ordemPagamentoAgrupadoId" = opa.id
+        LEFT JOIN detalhe_a da ON da."ordemPagamentoAgrupadoHistoricoId" = oph.id
+        LEFT JOIN header_lote hl ON hl.id = da."headerLoteId"
+        WHERE opa.id = ANY($1::integer[])
+          AND NOT EXISTS (SELECT 1 FROM ordem_pagamento_agrupado_historico x WHERE x."ordemPagamentoAgrupadoId" = opa.id AND x."statusRemessa" <> $2)
+          AND ${semPagamentoEnviado('opa.id')}
+        `,
+        [agrupados, StatusRemessaEnum.Criado],
+      );
+      return this.removerAgrupamentos(manager, registros);
+    });
+  }
+
+  /** Apaga detalhes, histórico e agrupamentos e solta as ordens, dentro da transação de quem chama. */
+  private async removerAgrupamentos(queryRunner: { query(sql: string, params?: unknown[]): Promise<any> }, registros: { detalheAId: number | null; opaId: number; headerLoteId: number | null; headerArquivoId: number | null }[]): Promise<ILimparPreparoResult> {
+    const unicos = (ids: (number | null)[]) => [...new Set(ids.filter((id) => id !== null))];
+    const detalheAIds = unicos(registros.map((r) => r.detalheAId));
+    const opaIds = unicos(registros.map((r) => r.opaId));
+    const headerLoteIds = unicos(registros.map((r) => r.headerLoteId));
+    const headerArquivoIds = unicos(registros.map((r) => r.headerArquivoId));
+
+    await queryRunner.query(`DELETE FROM detalhe_a_valor_lancamento_auditoria WHERE "detalheAId" = ANY($1)`, [detalheAIds]);
+    await queryRunner.query(`DELETE FROM detalhe_b WHERE "detalheAId" = ANY($1)`, [detalheAIds]);
+    await queryRunner.query(`DELETE FROM detalhe_a WHERE id = ANY($1)`, [detalheAIds]);
+
+    const ordensDesvinculadas: { id: number }[] = await queryRunner.query(`UPDATE ordem_pagamento SET "ordemPagamentoAgrupadoId" = NULL WHERE "ordemPagamentoAgrupadoId" = ANY($1) RETURNING id`, [opaIds]);
+
+    await queryRunner.query(`DELETE FROM ordem_pagamento_agrupado_historico WHERE "ordemPagamentoAgrupadoId" = ANY($1)`, [opaIds]);
+    await queryRunner.query(`DELETE FROM ordem_pagamento_agrupado WHERE id = ANY($1)`, [opaIds]);
+
+    // Header lote/arquivo só são removidos se ficarem órfãos (sem nenhum outro DetalheA),
+    // já que um mesmo headerArquivo pode ser reaproveitado por outras preparações do dia.
+    for (const headerLoteId of headerLoteIds) {
+      const remaining: { count: string }[] = await queryRunner.query(`SELECT count(*) AS count FROM detalhe_a WHERE "headerLoteId" = $1`, [headerLoteId]);
+      if (Number(remaining[0].count) === 0) {
+        await queryRunner.query(`DELETE FROM header_lote WHERE id = $1`, [headerLoteId]);
+      }
+    }
+    for (const headerArquivoId of headerArquivoIds) {
+      const remaining: { count: string }[] = await queryRunner.query(`SELECT count(*) AS count FROM header_lote WHERE "headerArquivoId" = $1`, [headerArquivoId]);
+      if (Number(remaining[0].count) === 0) {
+        await queryRunner.query(`DELETE FROM header_arquivo WHERE id = $1`, [headerArquivoId]);
+      }
+    }
+
+    return { gruposRemovidos: opaIds.length, ordensDesvinculadas: ordensDesvinculadas.length };
   }
 
   /**

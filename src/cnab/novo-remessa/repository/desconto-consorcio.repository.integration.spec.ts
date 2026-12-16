@@ -5,6 +5,7 @@
 import { HeaderArquivoStatus } from 'src/cnab/enums/pagamento/header-arquivo-status.enum';
 import { CreateDescontoConsorcio1792700000000 } from 'src/database/migrations/3-cnab-refactor/1792700000000-CreateDescontoConsorcio';
 import { DataSource } from 'typeorm';
+import { cicloDoDia, somarDias } from '../service/proximo-pagamento.utils';
 import { DescontoConsorcioRepository, NovaVersaoDesconto } from './desconto-consorcio.repository';
 
 const suite = process.env.DESCONTO_CONSORCIO_TEST_PORT ? describe : describe.skip;
@@ -31,8 +32,8 @@ suite('DescontoConsorcioRepository (PostgreSQL)', () => {
     ds = await conectar(BANCO);
     await ds.query(`
       CREATE TABLE "user" (id integer PRIMARY KEY, "fullName" varchar);
-      CREATE TABLE ordem_pagamento_agrupado (id integer PRIMARY KEY);
-      CREATE TABLE ordem_pagamento (id integer PRIMARY KEY, "nomeConsorcio" varchar, "dataCaptura" timestamp, "dataOrdem" date, "ordemPagamentoAgrupadoId" integer);
+      CREATE TABLE ordem_pagamento_agrupado (id integer PRIMARY KEY, "valorTotal" numeric(13,5));
+      CREATE TABLE ordem_pagamento (id integer PRIMARY KEY, "nomeConsorcio" varchar, "dataCaptura" timestamp, "dataOrdem" date, "ordemPagamentoAgrupadoId" integer, valor numeric(13,5));
       CREATE TABLE ordem_pagamento_agrupado_historico (id integer PRIMARY KEY, "ordemPagamentoAgrupadoId" integer);
       CREATE TABLE header_arquivo (id integer PRIMARY KEY, status varchar);
       CREATE TABLE header_lote (id integer PRIMARY KEY, "headerArquivoId" integer);
@@ -152,6 +153,25 @@ suite('DescontoConsorcioRepository (PostgreSQL)', () => {
     });
   });
 
+  describe('parcelasPorCiclo', () => {
+    it('adds up the orders by payment, consortium and the same cycle used by the dashboard', async () => {
+      const dias = Array.from({ length: 14 }, (_, i) => somarDias('2026-12-11', i));
+      await ds.query(`INSERT INTO ordem_pagamento_agrupado VALUES (10, 14.00007), (11, 5)`);
+      for (const [i, dia] of dias.entries()) await ds.query(`INSERT INTO ordem_pagamento VALUES ($1, 'Intersul', $2::text::date, $2::text::date, 10, 1.00001)`, [i + 1, dia]);
+      await ds.query(`INSERT INTO ordem_pagamento VALUES (90, 'MOBI-Rio BUM', '2026-12-16', NULL, 11, 5), (91, 'VLT', '2026-12-16', '2026-12-16', NULL, 9)`);
+
+      const parcelas = await repository.parcelasPorCiclo([10, 11]);
+
+      const esperado = [...new Set(dias.map((d) => cicloDoDia(d).dataInicio))];
+      expect(parcelas.filter((p) => p.agrupadoId === 10).map((p) => p.cicloInicio)).toEqual(esperado);
+      expect(parcelas.slice(0, 2)).toEqual([
+        { agrupadoId: 10, consorcio: 'Intersul', cicloInicio: '2026-12-11', valor: '4.00004', valorTotal: '14.00007' },
+        { agrupadoId: 10, consorcio: 'Intersul', cicloInicio: '2026-12-15', valor: '3.00003', valorTotal: '14.00007' },
+      ]);
+      expect(parcelas.filter((p) => p.agrupadoId === 11)).toEqual([{ agrupadoId: 11, consorcio: 'MobiRio', cicloInicio: '2026-12-15', valor: '5.00000', valorTotal: '5.00000' }]);
+    });
+  });
+
   describe('applied discounts', () => {
     const linhas = () => ds.query(`SELECT desconto_consorcio_id AS id, ordem_pagamento_agrupado_id AS opa, valor FROM desconto_consorcio_aplicado ORDER BY 1, 2`);
 
@@ -160,25 +180,25 @@ suite('DescontoConsorcioRepository (PostgreSQL)', () => {
       const a = await inserir();
       const b = await inserir({ forma: 'valor', quantia: 10 });
       const aplicados = [
-        { id: a.id, agrupadoId: 1, valor: 5.25 },
-        { id: b.id, agrupadoId: 1, valor: 10 },
+        { id: a.id, agrupadoId: 1, cicloInicio: '2026-12-15', valor: 5.25 },
+        { id: b.id, agrupadoId: 1, cicloInicio: '2026-12-15', valor: 10 },
       ];
-      await repository.gravarAplicados('2026-12-15', [1], aplicados);
-      await repository.gravarAplicados('2026-12-15', [1], aplicados);
+      await repository.gravarAplicados([1], aplicados);
+      await repository.gravarAplicados([1], aplicados);
 
       expect(await linhas()).toEqual([
         { id: a.id, opa: 1, valor: '5.25' },
         { id: b.id, opa: 1, valor: '10.00' },
       ]);
 
-      await repository.gravarAplicados('2026-12-15', [1], []);
+      await repository.gravarAplicados([1], []);
       expect(await linhas()).toEqual([]);
     });
 
     it('tells the discounts already taken by other payments of the cycle, until the payment is deleted', async () => {
       await ds.query(`INSERT INTO ordem_pagamento_agrupado VALUES (1), (2)`);
       const a = await inserir();
-      await repository.gravarAplicados('2026-12-15', [1], [{ id: a.id, agrupadoId: 1, valor: 5 }]);
+      await repository.gravarAplicados([1], [{ id: a.id, agrupadoId: 1, cicloInicio: '2026-12-15', valor: 5 }]);
 
       expect(await repository.aplicadosNoCiclo('2026-12-15', [2])).toEqual([a.descontoId]);
       expect(await repository.aplicadosNoCiclo('2026-12-15', [1])).toEqual([]);
