@@ -127,7 +127,7 @@ export interface ContaProximoPagamentoResposta {
 }
 
 /** Integer cents, rounding half up from the decimal text (avoids binary rounding such as 1000.005 → 1000.00). */
-function centavos(valor: string | number | null | undefined): number {
+export function centavos(valor: string | number | null | undefined): number {
   if (valor === null || valor === undefined || valor === '') return 0;
   const texto = typeof valor === 'number' ? valor.toFixed(6) : valor.trim();
   const negativo = texto.startsWith('-');
