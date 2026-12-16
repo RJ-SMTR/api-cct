@@ -45,6 +45,7 @@
     "src/cnab/novo-remessa/service/remessa.service.lotes.spec.ts",
     "src/cnab/novo-remessa/service/remessa.service.renovar-nsa.spec.ts",
     "src/cnab/novo-remessa/service/remessa.service.spec.ts",
+    "src/cnab/novo-remessa/service/remessa.service.valores-preparo.spec.ts",
     "src/cnab/novo-remessa/service/retorno.service.spec.ts",
     "src/cnab/novo-remessa/test/build-retorno-cnab.spec.ts",
     "src/cnab/repository/pagamento/detalhe-a.repository.retorno.spec.ts",
