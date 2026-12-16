@@ -296,6 +296,7 @@ import { ProximoPagamentoRepository } from './novo-remessa/repository/proximo-pa
     OrdemPagamentoAgrupadoRepository,
     OrdemPagamentoGuardadorRepository,
     OrdemPagamentoAgrupadoService,
+    PagamentoConsorcioService,
     OrdemPagamentoAgrupadoHistoricoRepository,
     RemessaService,
     RetornoService,

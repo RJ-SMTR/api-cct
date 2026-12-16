@@ -6,6 +6,7 @@ import { CronJob, CronJobParameters } from 'cron';
 import { AgentesSyncService } from 'src/agentes/agentes-sync.service';
 import { AntifraudService } from 'src/antifraud/antifraud.service';
 import { HeaderName } from 'src/cnab/enums/pagamento/header-arquivo-status.enum';
+import { PagamentoConsorcioService } from 'src/cnab/novo-remessa/service/pagamento-consorcio.service';
 import { RemessaService } from 'src/cnab/novo-remessa/service/remessa.service';
 import { RetornoService } from 'src/cnab/novo-remessa/service/retorno.service';
 import {
@@ -103,6 +104,7 @@ export class CronJobsService {
     private bigQueryTransacaoService: BigqueryTransacaoService,
     private distributedLockService: DistributedLockService,
     private agentesSyncService: AgentesSyncService,
+    private pagamentoConsorcioService: PagamentoConsorcioService,
   ) { }
 
   onModuleInit() {
@@ -898,7 +900,7 @@ export class CronJobsService {
     }
   }
 
-  async remessaConsorciosExec(pagamentoUnico?: boolean) {
+  async remessaConsorciosExec() {
     const today = new Date();
     let subDaysInt = 0;
 
@@ -914,7 +916,10 @@ export class CronJobsService {
     const dataFim = subDays(today, 1);
 
     //await this.limparAgrupamentos(dataInicio, dataFim, CronJobsService.CONSORCIOS);
-    await this.geradorRemessaExec(dataInicio, dataFim, today, CronJobsService.CONSORCIOS, HeaderName.CONSORCIO, pagamentoUnico);
+    // Prepares through the service that applies the consortium discounts; never by the gross amount.
+    await this.pagamentoConsorcioService.prepararPagamentos(dataInicio, dataFim);
+    const txt = await this.pagamentoConsorcioService.gerarRemessa();
+    await this.remessaService.enviarRemessa(txt, HeaderName.CONSORCIO);
   }
 
   async retornoExec() {
