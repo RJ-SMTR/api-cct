@@ -13,10 +13,10 @@ describe('ProximoPagamentoService', () => {
       ]),
       situacaoDoCiclo: jest.fn((ciclo: { dataInicio: string }) => Promise.resolve(situacoes[ciclo.dataInicio] ?? SEM_OPA)),
       pagadores: jest.fn().mockResolvedValue([]),
-      descontosVigentes: jest.fn().mockResolvedValue([]),
       inserirDesconto: jest.fn().mockResolvedValue(undefined),
     };
-    return { service: new ProximoPagamentoService(repo as any), repo };
+    const descontos = { vigentes: jest.fn().mockResolvedValue([]) };
+    return { service: new ProximoPagamentoService(repo as any, descontos as any), repo, descontos };
   };
 
   afterEach(() => jest.useRealTimers());
@@ -92,9 +92,26 @@ describe('ProximoPagamentoService', () => {
     ]);
   });
 
+  it('applies the discounts registered for the cycle shown', async () => {
+    const { service, descontos } = build();
+    descontos.vigentes.mockResolvedValue([{ id: 2, descontoId: 1, consorcio: 'VLT', efeito: 'retido', forma: 'percentual', quantia: '5.00', descritivo: 'Desconto judicial' }]);
+
+    const [bilhetagem] = (await service.proximoPagamento({ data: '2026-11-19' })).contas;
+
+    expect(descontos.vigentes).toHaveBeenCalledWith('2026-11-17');
+    expect(bilhetagem).toMatchObject({ total: 100, desconto: 5, totalComDesconto: 95 });
+  });
+
+  it('fails instead of showing the gross amount when the discounts cannot be read', async () => {
+    const { service, descontos } = build();
+    descontos.vigentes.mockRejectedValue(new Error('banco fora'));
+
+    await expect(service.proximoPagamento({ data: '2026-11-19' })).rejects.toThrow('banco fora');
+  });
+
   describe('salvarDesconto', () => {
     it('derives the percent from the group total in the cycle and records it from the cycle start, with the user', async () => {
-      const { service, repo } = build();
+      const { service, repo, descontos } = build();
 
       await service.salvarDesconto({ data: '2026-11-19', conta: 'bilhetagem', grupo: 'VLT', valorFinal: 95 }, 42);
 
@@ -109,7 +126,7 @@ describe('ProximoPagamentoService', () => {
         usuarioId: 42,
       });
       // Returns the same cycle recomputed with the valid discounts of its start.
-      expect(repo.descontosVigentes).toHaveBeenCalledWith('2026-11-17');
+      expect(descontos.vigentes).toHaveBeenCalledWith('2026-11-17');
     });
 
     it.each([

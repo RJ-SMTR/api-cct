@@ -1,5 +1,6 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { CicloPagamento } from 'src/antifraud/ciclo-pagamento';
+import { DescontoConsorcioRepository } from '../repository/desconto-consorcio.repository';
 import { ProximoPagamentoRepository } from '../repository/proximo-pagamento.repository';
 import { PAGADOR_ID_POR_CONTA } from './dashboard-pagamentos.utils';
 import { CONTAS_PROXIMO_PAGAMENTO, ContaProximoPagamento, ContaProximoPagamentoResposta, SituacaoPagamentoCiclo, cicloDoDia, ciclosCandidatos, escolherCiclo, hojeEmBrasilia, montarContas, percentualDoValorFinal, somarDias } from './proximo-pagamento.utils';
@@ -45,7 +46,7 @@ function validarData(valor: string | undefined, campo: string): void {
 /** How much each paying account (Bilhetagem, CETT) needs for a cycle's payment. */
 @Injectable()
 export class ProximoPagamentoService {
-  constructor(private readonly proximoPagamentoRepository: ProximoPagamentoRepository) {}
+  constructor(private readonly proximoPagamentoRepository: ProximoPagamentoRepository, private readonly descontoRepository: DescontoConsorcioRepository) {}
 
   async proximoPagamento(filtro: ProximoPagamentoFiltro): Promise<ProximoPagamentoResposta> {
     validarData(filtro.data, 'data');
@@ -53,11 +54,7 @@ export class ProximoPagamentoService {
 
     const { ciclo, situacao } = await this.escolher(filtro);
     const filtroCiclo = { dataInicio: ciclo.dataInicio, dataFim: ciclo.dataFim };
-    const [linhas, pagadores, descontos] = await Promise.all([
-      this.proximoPagamentoRepository.valoresDoCiclo(filtroCiclo),
-      this.proximoPagamentoRepository.pagadores(CONTAS_PROXIMO_PAGAMENTO.map((conta) => PAGADOR_ID_POR_CONTA[conta])),
-      this.proximoPagamentoRepository.descontosVigentes(ciclo.dataInicio),
-    ]);
+    const [linhas, pagadores, descontos] = await Promise.all([this.proximoPagamentoRepository.valoresDoCiclo(filtroCiclo), this.proximoPagamentoRepository.pagadores(CONTAS_PROXIMO_PAGAMENTO.map((conta) => PAGADOR_ID_POR_CONTA[conta])), this.descontoRepository.vigentes(ciclo.dataInicio)]);
 
     return {
       ciclo: filtroCiclo,

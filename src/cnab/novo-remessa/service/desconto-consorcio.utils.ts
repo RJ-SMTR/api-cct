@@ -1,4 +1,13 @@
-import { centavos } from './proximo-pagamento.utils';
+/** Integer cents, rounding half up from the decimal text (avoids binary rounding such as 1000.005 → 1000.00). */
+export function centavos(valor: string | number | null | undefined): number {
+  if (valor === null || valor === undefined || valor === '') return 0;
+  const texto = typeof valor === 'number' ? valor.toFixed(6) : valor.trim();
+  const negativo = texto.startsWith('-');
+  const [inteiro, decimais = ''] = texto.replace(/^[-+]/, '').split('.');
+  const casas = (decimais + '000').slice(0, 3);
+  const absoluto = Number(inteiro || '0') * 100 + Number(casas.slice(0, 2)) + (Number(casas[2]) >= 5 ? 1 : 0);
+  return negativo ? -absoluto : absoluto;
+}
 
 /**
  * `retido`: the consortium does not receive it. `debito_a_parte`: leaves the remessa but still leaves the account, as a

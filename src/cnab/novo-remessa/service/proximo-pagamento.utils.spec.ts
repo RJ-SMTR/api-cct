@@ -1,4 +1,5 @@
-import { cicloDoDia, ciclosCandidatos, descontoEmCentavos, escolherCiclo, hojeEmBrasilia, montarContas, percentualDoValorFinal, somarDias } from './proximo-pagamento.utils';
+import { calcularDescontosDoPreparo } from './desconto-consorcio.utils';
+import { ContaProximoPagamentoResposta, DescontoConsorcioCiclo, cicloDoDia, ciclosCandidatos, descontoEmCentavos, escolherCiclo, hojeEmBrasilia, montarContas, percentualDoValorFinal, somarDias } from './proximo-pagamento.utils';
 
 describe('proximo-pagamento.utils', () => {
   describe('hojeEmBrasilia', () => {
@@ -87,12 +88,12 @@ describe('proximo-pagamento.utils', () => {
     it('lists every expected group, largest first, with zero for groups without orders', () => {
       const [bilhetagem, cett] = montarContas(linhas, pagadores);
       expect(bilhetagem.grupos.slice(0, 3)).toEqual([
-        { grupo: 'Santa Cruz', tipo: 'consorcio', total: 5000, agrupado: 0, ordens: 2, desconto: null, totalComDesconto: 5000 },
-        { grupo: 'VLT', tipo: 'consorcio', total: 1000.01, agrupado: 0, ordens: 3, desconto: null, totalComDesconto: 1000.01 },
-        { grupo: 'STPC', tipo: 'modal', total: 250.1, agrupado: 250.1, ordens: 40, desconto: null, totalComDesconto: 250.1 },
+        { grupo: 'Santa Cruz', tipo: 'consorcio', total: 5000, agrupado: 0, ordens: 2, retido: 0, debitoAParte: 0, foraDaRemessa: false, descontos: [], totalComDesconto: 5000 },
+        { grupo: 'VLT', tipo: 'consorcio', total: 1000.01, agrupado: 0, ordens: 3, retido: 0, debitoAParte: 0, foraDaRemessa: false, descontos: [], totalComDesconto: 1000.01 },
+        { grupo: 'STPC', tipo: 'modal', total: 250.1, agrupado: 250.1, ordens: 40, retido: 0, debitoAParte: 0, foraDaRemessa: false, descontos: [], totalComDesconto: 250.1 },
       ]);
       expect(bilhetagem.grupos).toHaveLength(11);
-      expect(bilhetagem.grupos[3]).toEqual({ grupo: 'GTU', tipo: 'consorcio', total: 0, agrupado: 0, ordens: 0, desconto: null, totalComDesconto: 0 });
+      expect(bilhetagem.grupos[3]).toEqual({ grupo: 'GTU', tipo: 'consorcio', total: 0, agrupado: 0, ordens: 0, retido: 0, debitoAParte: 0, foraDaRemessa: false, descontos: [], totalComDesconto: 0 });
       expect(cett.grupos.map((g) => g.grupo)).toEqual(['STPL', 'STPC', 'TEC']);
     });
 
@@ -113,21 +114,66 @@ describe('proximo-pagamento.utils', () => {
       expect(bilhetagem).toMatchObject({ total: 6250.11, desconto: 0, totalComDesconto: 6250.11 });
     });
 
-    it('applies the valid discount of each group and sums the account from the rounded groups', () => {
-      const descontos = [
-        { conta: 'bilhetagem' as const, grupo: 'Santa Cruz', percentual: '5.000000000000', vigenteDesde: '2026-12-04', alteradoEm: new Date('2026-12-07T13:00:00.000Z'), alteradoPor: 'Fulana' },
-        { conta: 'bilhetagem' as const, grupo: 'VLT', percentual: '0.000000000000', vigenteDesde: '2026-12-04', alteradoEm: null, alteradoPor: null },
-        // Same group name in another account must not leak into Bilhetagem.
-        { conta: 'cett' as const, grupo: 'STPC', percentual: '50', vigenteDesde: '2026-12-01', alteradoEm: null, alteradoPor: null },
-      ];
-      const [bilhetagem] = montarContas(linhas, pagadores, descontos);
-      const santaCruz = bilhetagem.grupos.find((g) => g.grupo === 'Santa Cruz');
-      expect(santaCruz).toMatchObject({ total: 5000, totalComDesconto: 4750 });
-      expect(santaCruz.desconto).toEqual({ percentual: 5, valor: 250, vigenteDesde: '2026-12-04', alteradoEm: '2026-12-07T13:00:00.000Z', alteradoPor: 'Fulana' });
-      // Percent 0 ends the discount: no discount shown.
-      expect(bilhetagem.grupos.find((g) => g.grupo === 'VLT').desconto).toBeNull();
-      expect(bilhetagem.grupos.find((g) => g.grupo === 'STPC').desconto).toBeNull();
-      expect(bilhetagem).toMatchObject({ total: 6250.11, desconto: 250, totalComDesconto: 6000.11 });
+    const desconto = (descontoId: number, consorcio: string, parcial: Partial<DescontoConsorcioCiclo> = {}): DescontoConsorcioCiclo => ({ id: descontoId + 100, descontoId, consorcio, efeito: 'retido', forma: 'percentual', quantia: '5.00', descritivo: 'Desconto judicial', ...parcial });
+    const grupoDe = (conta: ContaProximoPagamentoResposta, nome: string) => conta.grupos.find((g) => g.grupo === nome);
+
+    it('applies the discounts of each consortium and sums the account from the rounded groups', () => {
+      const [bilhetagem] = montarContas(linhas, pagadores, [desconto(1, 'Santa Cruz'), desconto(2, 'Santa Cruz', { forma: 'valor', quantia: '100.50', descritivo: 'Multa' })]);
+
+      expect(grupoDe(bilhetagem, 'Santa Cruz')).toMatchObject({
+        total: 5000,
+        retido: 350.5,
+        debitoAParte: 0,
+        foraDaRemessa: false,
+        totalComDesconto: 4649.5,
+        descontos: [
+          { descontoId: 1, descritivo: 'Desconto judicial', efeito: 'retido', forma: 'percentual', quantia: 5, valor: 250 },
+          { descontoId: 2, descritivo: 'Multa', efeito: 'retido', forma: 'valor', quantia: 100.5, valor: 100.5 },
+        ],
+      });
+      expect(grupoDe(bilhetagem, 'VLT')).toMatchObject({ retido: 0, descontos: [], totalComDesconto: 1000.01 });
+      expect(bilhetagem).toMatchObject({ total: 6250.11, desconto: 350.5, debitoAParte: 0, totalComDesconto: 5899.61 });
+    });
+
+    it('a separate debit is shown but does not reduce what the account needs', () => {
+      const intersul = [{ conta: 'bilhetagem' as const, grupo: 'Intersul', total: '100000', agrupado: null, ordens: '1' }];
+
+      const [bilhetagem] = montarContas(intersul, pagadores, [desconto(1, 'Intersul', { efeito: 'debito_a_parte' }), desconto(2, 'Intersul', { forma: 'valor', quantia: '1000' })]);
+
+      expect(grupoDe(bilhetagem, 'Intersul')).toMatchObject({ total: 100000, retido: 1000, debitoAParte: 5000, totalComDesconto: 99000 });
+      expect(bilhetagem).toMatchObject({ desconto: 1000, debitoAParte: 5000, totalComDesconto: 99000 });
+    });
+
+    it('a consortium whose discounts reach its total is out of the remessa and needs nothing', () => {
+      const [bilhetagem] = montarContas(linhas, pagadores, [desconto(1, 'VLT', { forma: 'valor', quantia: '1000.01' })]);
+
+      expect(grupoDe(bilhetagem, 'VLT')).toMatchObject({ total: 1000.01, foraDaRemessa: true, retido: 0, totalComDesconto: 0, descontos: [{ descontoId: 1, valor: null }] });
+      expect(bilhetagem).toMatchObject({ total: 6250.11, desconto: 0, totalComDesconto: 5250.1 });
+    });
+
+    it('keeps listing the discounts of a consortium without orders yet, taking nothing', () => {
+      const [bilhetagem] = montarContas(linhas, pagadores, [desconto(1, 'GTU')]);
+
+      expect(grupoDe(bilhetagem, 'GTU')).toMatchObject({ total: 0, foraDaRemessa: false, totalComDesconto: 0, descontos: [{ descontoId: 1, valor: null }] });
+    });
+
+    it('never discounts modais nor gratuidade', () => {
+      const [bilhetagem, cett] = montarContas(linhas, pagadores, [desconto(1, 'STPC'), desconto(2, 'STPL')]);
+
+      expect(grupoDe(bilhetagem, 'STPC')).toMatchObject({ descontos: [], totalComDesconto: 250.1 });
+      expect(cett).toMatchObject({ total: 80.5, desconto: 0, totalComDesconto: 80.5 });
+    });
+
+    it.each(['0.01', '1000.005', '4290023.18', '123456789.994'])('gives the same amounts as the remessa for the same orders (total %s)', (total) => {
+      const descontos = [desconto(1, 'Intersul', { efeito: 'debito_a_parte' }), desconto(2, 'Intersul', { quantia: '3.33' }), desconto(3, 'Intersul', { forma: 'valor', quantia: '250.07' })];
+      const cicloInicio = '2026-12-15';
+
+      const grupo = grupoDe(montarContas([{ conta: 'bilhetagem', grupo: 'Intersul', total, agrupado: null, ordens: '1' }], [], descontos)[0], 'Intersul');
+      const preparo = calcularDescontosDoPreparo([{ agrupadoId: 1, consorcio: 'Intersul', cicloInicio, valor: total, valorTotal: total }], new Map([[cicloInicio, { vigentes: descontos, jaAplicados: [] }]]));
+
+      expect(grupo.foraDaRemessa).toBe(preparo.excluidos.length === 1);
+      expect(grupo.totalComDesconto).toBe(preparo.valores.get(1)?.efetivado ?? 0);
+      expect(grupo.totalComDesconto - grupo.debitoAParte).toBeCloseTo(preparo.valores.get(1)?.lancamento ?? 0, 2);
     });
   });
 
