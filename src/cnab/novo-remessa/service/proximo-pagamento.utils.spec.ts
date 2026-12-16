@@ -157,6 +157,53 @@ describe('proximo-pagamento.utils', () => {
       expect(grupoDe(bilhetagem, 'GTU')).toMatchObject({ total: 0, foraDaRemessa: false, totalComDesconto: 0, descontos: [{ descontoId: 1, valor: null }] });
     });
 
+    describe('when the cycle is already prepared', () => {
+      const intersul = (total: string) => [{ conta: 'bilhetagem' as const, grupo: 'Intersul', total, agrupado: total, ordens: '2' }];
+      const aplicado = (descontoId: number, valor: string, parcial: Partial<DescontoConsorcioCiclo> = {}) => ({ ...desconto(descontoId, 'Intersul', parcial), valor });
+      const contas = (total: string, vigentes: DescontoConsorcioCiclo[], preparado: string, aplicados: ReturnType<typeof aplicado>[]) => montarContas(intersul(total), pagadores, vigentes, { valores: [{ grupo: 'Intersul', preparado }], aplicados });
+
+      it('uses what was taken in the preparation, not the discount changed afterwards', () => {
+        const [bilhetagem] = contas('100000', [desconto(1, 'Intersul', { id: 200, forma: 'valor', quantia: '2000' })], '100000', [aplicado(1, '1000', { forma: 'valor', quantia: '1000' })]);
+
+        expect(grupoDe(bilhetagem, 'Intersul')).toMatchObject({ retido: 1000, totalComDesconto: 99000, foraDaRemessa: false, descontos: [{ descontoId: 1, quantia: 1000, valor: 1000 }] });
+        expect(bilhetagem).toMatchObject({ desconto: 1000, totalComDesconto: 99000 });
+      });
+
+      it('keeps a separate debit ended after the preparation and ignores a discount created after it', () => {
+        const [bilhetagem] = contas('100000', [desconto(2, 'Intersul')], '100000', [aplicado(1, '5000', { efeito: 'debito_a_parte' })]);
+
+        const grupo = grupoDe(bilhetagem, 'Intersul');
+        expect(grupo).toMatchObject({ retido: 0, debitoAParte: 5000, totalComDesconto: 100000 });
+        expect(grupo.descontos.map((d) => d.descontoId)).toEqual([1]);
+      });
+
+      it('a discount that would reach the total does not take a prepared payment out of the remessa', () => {
+        const [bilhetagem] = contas('100', [desconto(1, 'Intersul', { forma: 'valor', quantia: '500' })], '100', []);
+
+        expect(grupoDe(bilhetagem, 'Intersul')).toMatchObject({ foraDaRemessa: false, retido: 0, totalComDesconto: 100, descontos: [] });
+      });
+
+      it('orders still to prepare get the current discounts, with an amount in R$ taken once per cycle', () => {
+        const fixo = { forma: 'valor' as const, quantia: '1000' };
+        const [bilhetagem] = contas('100500', [desconto(1, 'Intersul', fixo), desconto(2, 'Intersul')], '100000', [aplicado(1, '1000', fixo), aplicado(2, '5000')]);
+
+        expect(grupoDe(bilhetagem, 'Intersul')).toMatchObject({
+          retido: 6025,
+          totalComDesconto: 94475,
+          descontos: [
+            { descontoId: 1, valor: 1000 },
+            { descontoId: 2, valor: 5025 },
+          ],
+        });
+      });
+
+      it('counts the gross amount of the rest when its discounts reach it, so the account is never short', () => {
+        const [bilhetagem] = contas('100050', [desconto(1, 'Intersul', { forma: 'valor', quantia: '80' })], '100000', []);
+
+        expect(grupoDe(bilhetagem, 'Intersul')).toMatchObject({ foraDaRemessa: false, retido: 0, totalComDesconto: 100050, descontos: [{ descontoId: 1, valor: null }] });
+      });
+    });
+
     it('never discounts modais nor gratuidade', () => {
       const [bilhetagem, cett] = montarContas(linhas, pagadores, [desconto(1, 'STPC'), desconto(2, 'STPL')]);
 

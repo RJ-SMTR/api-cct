@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { agrupadoPreparado } from './agrupado-preparado.sql';
 import { CONSORCIOS_BILHETAGEM, MODAIS_BILHETAGEM, PAGADOR_ID_POR_CONTA, sqlNormalizarGrupo } from '../service/dashboard-pagamentos.utils';
-import { LinhaPagador, LinhaValorCiclo, SituacaoPagamentoCiclo } from '../service/proximo-pagamento.utils';
+import { LinhaPagador, LinhaValorCiclo, PreparadoCiclo, SituacaoPagamentoCiclo } from '../service/proximo-pagamento.utils';
 
 /** Payment cycle as `YYYY-MM-DD` days (inclusive). */
 export interface FiltroCiclo {
@@ -18,6 +19,7 @@ export const DIAS_FOLGA_CAPTURA = 7;
 
 /** Upper-case names accepted in `nomeConsorcio` for Bilhetagem; `MOBI-Rio BUM` counts as MobiRio. */
 const NOMES_BILHETAGEM = [...CONSORCIOS_BILHETAGEM, ...MODAIS_BILHETAGEM, 'MOBI-Rio BUM'].map((n) => n.toUpperCase());
+const NOMES_CONSORCIOS = [...CONSORCIOS_BILHETAGEM, 'MOBI-Rio BUM'].map((n) => n.toUpperCase());
 const NOMES_MODAIS = MODAIS_BILHETAGEM.map((n) => n.toUpperCase());
 
 const FILTRO_CICLO = `op."dataCaptura"::date BETWEEN $1::date AND ($2::date + ${DIAS_FOLGA_CAPTURA})
@@ -57,6 +59,19 @@ export class ProximoPagamentoRepository {
         AND UPPER(TRIM(op."nomeConsorcio")) = ANY($4::text[])
       GROUP BY 2`;
     return this.dataSource.query(sql, [ciclo.dataInicio, ciclo.dataFim, NOMES_BILHETAGEM, NOMES_MODAIS]);
+  }
+
+  /** Gross amount, by consortium, of the cycle's orders whose payment is already prepared. */
+  async preparadoPorConsorcio(ciclo: FiltroCiclo): Promise<PreparadoCiclo['valores']> {
+    return this.dataSource.query(
+      `SELECT ${sqlNormalizarGrupo('op."nomeConsorcio"')} AS grupo, SUM(op.valor) AS preparado
+       FROM ordem_pagamento op
+       WHERE ${FILTRO_CICLO}
+         AND UPPER(TRIM(op."nomeConsorcio")) = ANY($3::text[])
+         AND ${agrupadoPreparado('op."ordemPagamentoAgrupadoId"')}
+       GROUP BY 1`,
+      [ciclo.dataInicio, ciclo.dataFim, NOMES_CONSORCIOS],
+    );
   }
 
   /**

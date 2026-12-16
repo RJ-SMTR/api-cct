@@ -45,10 +45,12 @@ export class ProximoPagamentoService {
 
     const { ciclo, situacao } = await this.escolher(filtro);
     const filtroCiclo = { dataInicio: ciclo.dataInicio, dataFim: ciclo.dataFim };
-    const [linhas, pagadores, descontos] = await Promise.all([
+    const [linhas, pagadores, descontos, valores, aplicados] = await Promise.all([
       this.proximoPagamentoRepository.valoresDoCiclo(filtroCiclo),
       this.proximoPagamentoRepository.pagadores(CONTAS_PROXIMO_PAGAMENTO.map((conta) => PAGADOR_ID_POR_CONTA[conta])),
       this.descontoRepository.vigentes(ciclo.dataInicio),
+      this.proximoPagamentoRepository.preparadoPorConsorcio(filtroCiclo),
+      this.descontoRepository.aplicadosDoCiclo(ciclo.dataInicio),
     ]);
 
     return {
@@ -59,7 +61,7 @@ export class ProximoPagamentoService {
       remetido: situacao.remetido,
       cicloAnterior: somarDias(ciclo.dataInicio, -1),
       cicloSeguinte: somarDias(ciclo.dataFim, 1),
-      contas: montarContas(linhas, pagadores, descontos),
+      contas: montarContas(linhas, pagadores, descontos, { valores, aplicados }),
       geradoEm: new Date().toISOString(),
     };
   }

@@ -36,6 +36,7 @@ import { PagamentoConsorcioRepository } from '../repository/pagamento-consorcio.
 import { remessaParaRetorno } from '../test/remessa-to-retorno';
 import { DescontoConsorcioService } from './desconto-consorcio.service';
 import { PagamentoConsorcioService } from './pagamento-consorcio.service';
+import { ProximoPagamentoService } from './proximo-pagamento.service';
 import { RetornoService } from './retorno.service';
 
 const suite = process.env.RUN_RETORNO_DB_TESTS ? describe : describe.skip;
@@ -261,6 +262,43 @@ suite('Pagamento de consórcios com descontos (integração, SFTP/BQ mockados)',
 
     expect((await valores()).Intersul).toMatchObject({ bruto: 300, lancado: 275 });
     expect(await aplicados()).toEqual([5, 20]);
+  });
+
+  it('"Próximo pagamento" de um ciclo preparado segue o que foi aplicado; limpo o preparo, volta ao cadastro atual', async () => {
+    const intersul = async () => {
+      const { contas } = await app.get(ProximoPagamentoService).proximoPagamento({ data: '2099-01-07' });
+      const { retido, debitoAParte, totalComDesconto, descontos: lista } = contas[0].grupos.find((g: any) => g.grupo === 'Intersul');
+      return { retido, debitoAParte, totalComDesconto, lista: lista.map((d: any) => [d.quantia, d.valor]) };
+    };
+    const fixo = { efeito: 'retido', forma: 'valor', descritivo: 'Desconto judicial', cicloInicio: '2099-01-06' };
+    await ordem(INTERSUL, 100000);
+    const debito = await desconto({ efeito: 'debito_a_parte', descritivo: 'Débito autorizado' });
+    const { descontoId } = await desconto({ forma: 'valor', quantia: 1000 });
+    const previsto = await intersul();
+    await preparar();
+    await descontos.alterar(descontoId, { ...fixo, quantia: 2000 } as any, null as any);
+    await descontos.encerrar(debito.descontoId, { aPartirDe: '2099-01-06' }, null as any);
+
+    expect(previsto).toEqual({ retido: 1000, debitoAParte: 5000, totalComDesconto: 99000, lista: [[5, 5000], [1000, 1000]] });
+    expect(await intersul()).toEqual(previsto);
+    expect((await valores()).Intersul).toMatchObject({ lancado: 94000, efetivado: 99000 });
+
+    await ordem(INTERSUL, 500);
+    expect(await intersul()).toMatchObject({ retido: 1000, totalComDesconto: 99500 });
+
+    await pagamentos.limparPreparoAtual();
+    expect(await intersul()).toEqual({ retido: 2000, debitoAParte: 0, totalComDesconto: 98500, lista: [[2000, 2000]] });
+  });
+
+  it('agrupado sem preparo concluído ainda usa o cadastro atual', async () => {
+    await ordem(INTERSUL, 100);
+    await desconto({ forma: 'valor', quantia: 10 });
+    await ds.query(`UPDATE public."user" SET "fullName" = '' WHERE id = $1`, [INTERSUL]);
+    await preparar();
+
+    const { contas } = await app.get(ProximoPagamentoService).proximoPagamento({ data: '2099-01-07' });
+
+    expect(contas[0].grupos.find((g: any) => g.grupo === 'Intersul')).toMatchObject({ agrupado: 100, retido: 10, totalComDesconto: 90 });
   });
 
   it('desconto maior ou igual ao valor: o consórcio fica fora com o motivo, as ordens ficam livres e os demais seguem', async () => {

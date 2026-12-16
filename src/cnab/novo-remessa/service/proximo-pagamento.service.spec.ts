@@ -12,9 +12,10 @@ describe('ProximoPagamentoService', () => {
         { conta: 'cett', grupo: 'STPL', total: '10.00', agrupado: '10.00', ordens: '1' },
       ]),
       situacaoDoCiclo: jest.fn((ciclo: { dataInicio: string }) => Promise.resolve(situacoes[ciclo.dataInicio] ?? SEM_OPA)),
+      preparadoPorConsorcio: jest.fn().mockResolvedValue([]),
       pagadores: jest.fn().mockResolvedValue([]),
     };
-    const descontos = { vigentes: jest.fn().mockResolvedValue([]) };
+    const descontos = { vigentes: jest.fn().mockResolvedValue([]), aplicadosDoCiclo: jest.fn().mockResolvedValue([]) };
     return { service: new ProximoPagamentoService(repo as any, descontos as any), repo, descontos };
   };
 
@@ -78,6 +79,20 @@ describe('ProximoPagamentoService', () => {
 
     expect(resposta.ciclo).toEqual({ dataInicio: '2026-12-04', dataFim: '2026-12-07' });
     expect(resposta.dataPagamento).toBe('2026-12-08');
+  });
+
+  it('a prepared cycle shows the discounts taken in the preparation', async () => {
+    const { service, repo, descontos } = build();
+    const versao = { id: 1, descontoId: 1, consorcio: 'VLT', efeito: 'retido', forma: 'valor', quantia: '10', descritivo: 'Multa' };
+    repo.preparadoPorConsorcio.mockResolvedValue([{ grupo: 'VLT', preparado: '100.00' }]);
+    descontos.aplicadosDoCiclo.mockResolvedValue([{ ...versao, valor: '10.00' }]);
+    descontos.vigentes.mockResolvedValue([{ ...versao, id: 2, quantia: '20' }]);
+
+    const resposta = await service.proximoPagamento({ data: '2026-11-16' });
+
+    expect(resposta.contas[0]).toMatchObject({ desconto: 10, totalComDesconto: 90 });
+    expect(repo.preparadoPorConsorcio).toHaveBeenCalledWith({ dataInicio: '2026-11-13', dataFim: '2026-11-16' });
+    expect(descontos.aplicadosDoCiclo).toHaveBeenCalledWith('2026-11-13');
   });
 
   it('returns Bilhetagem and CETT only, with CETT as a forecast', async () => {

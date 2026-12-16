@@ -2,7 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { sqlNormalizarGrupo } from '../service/dashboard-pagamentos.utils';
 import { EfeitoDesconto, FormaDesconto, ParcelaAgrupado } from '../service/desconto-consorcio.utils';
+import { DescontoAplicadoCiclo } from '../service/proximo-pagamento.utils';
 import { DIAS_FOLGA_CAPTURA } from './proximo-pagamento.repository';
+import { agrupadoPreparado } from './agrupado-preparado.sql';
 import { semPagamentoEnviado } from './sem-pagamento-enviado.sql';
 
 /** Version of a discount. Cycles are identified by their first day (`YYYY-MM-DD`). */
@@ -146,6 +148,19 @@ export class DescontoConsorcioRepository {
       [cicloInicio, agrupadosIgnorados],
     );
     return linhas.map((l: { descontoId: number }) => l.descontoId);
+  }
+
+  /** What each discount version took from the cycle's prepared payments. */
+  async aplicadosDoCiclo(cicloInicio: string): Promise<DescontoAplicadoCiclo[]> {
+    return this.dataSource.query(
+      `SELECT d.id, d.desconto_id AS "descontoId", d.consorcio, d.efeito, d.forma, d.quantia::text AS quantia, d.descritivo, SUM(a.valor)::text AS valor
+         FROM public.desconto_consorcio_aplicado a
+         JOIN public.desconto_consorcio d ON d.id = a.desconto_consorcio_id
+        WHERE a.ciclo_inicio = $1::date AND ${agrupadoPreparado('a.ordem_pagamento_agrupado_id')}
+        GROUP BY d.id
+        ORDER BY d.consorcio, d.desconto_id, d.id`,
+      [cicloInicio],
+    );
   }
 
   /** Records what was taken from each payment, replacing what an interrupted preparation left in `agrupados`. */
