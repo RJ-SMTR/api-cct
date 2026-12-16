@@ -133,6 +133,10 @@ describe('calcularDescontosDoPreparo', () => {
     expect(r.excluidos).toEqual([{ consorcio: 'VLT', agrupados: [1, 2], motivo: 'os descontos do ciclo de 2026-12-15 (R$ 60.00) são maiores ou iguais ao valor (R$ 60.00)' }]);
   });
 
+  it('fails instead of losing a discount when one payment holds orders of two consortiums', () => {
+    expect(() => calcularDescontosDoPreparo([parcela(1, 'VLT', C2, 20, 50), parcela(1, 'GTU', C2, 30, 50)], new Map([[C2, ciclo()]]))).toThrow('mais de um consórcio');
+  });
+
   it('fails instead of paying the gross amount when the discounts of a cycle were not read', () => {
     expect(() => calcularDescontosDoPreparo([parcela(1, 'VLT', C2, 20)], new Map())).toThrow('não foram lidos');
   });

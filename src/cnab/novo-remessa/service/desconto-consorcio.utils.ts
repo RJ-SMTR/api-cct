@@ -129,6 +129,13 @@ const emReais = (centavosInteiros: number) => centavosInteiros / 100;
 export function calcularDescontosDoPreparo(parcelas: ParcelaAgrupado[], ciclos: Map<string, DescontosDoCiclo>): DescontosDoPreparo {
   const resultado: DescontosDoPreparo = { valores: new Map(), aplicados: [], excluidos: [] };
 
+  // Grouping is by person and each consortium is one person; if that changes, the amounts below would be wrong.
+  const consorcioDo = new Map<number, string>();
+  for (const { agrupadoId, consorcio } of parcelas) {
+    if ((consorcioDo.get(agrupadoId) ?? consorcio) !== consorcio) throw new Error(`O agrupamento ${agrupadoId} tem ordens de mais de um consórcio.`);
+    consorcioDo.set(agrupadoId, consorcio);
+  }
+
   for (const consorcio of new Set(parcelas.map((p) => p.consorcio))) {
     const doConsorcio = parcelas.filter((p) => p.consorcio === consorcio);
     const calculos = [...new Set(doConsorcio.map((p) => p.cicloInicio))].map((cicloInicio) => {
