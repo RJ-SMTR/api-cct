@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsBoolean, IsDateString, IsNotEmpty, IsOptional } from 'class-validator';
+import { IsBoolean, IsDateString, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class PagamentoConsorcioPrepararDto {
   @ApiProperty()
@@ -17,4 +17,10 @@ export class PagamentoConsorcioPrepararDto {
   @IsOptional()
   @IsBoolean()
   gratuidade?: boolean;
+
+  /** Só usado por Consórcios: prepara o pagamento de um consórcio só. */
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  consorcio?: string;
 }

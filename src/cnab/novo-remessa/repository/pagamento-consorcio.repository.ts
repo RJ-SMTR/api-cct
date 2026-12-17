@@ -238,6 +238,25 @@ export class PagamentoConsorcioRepository {
    * enviados/retornados pelo banco, já que esse fluxo não gera CNAB nem envia por SFTP) —
    * nunca remove grupos com retorno real do banco já processado.
    */
+  /** Quais destes consórcios têm pagamento num arquivo gerado e ainda não enviado (de qualquer data). */
+  public async consorciosAguardandoEnvio(consorcios: string[]): Promise<string[]> {
+    const linhas: { nomeConsorcio: string }[] = await this.dataSource.query(
+      `
+      SELECT DISTINCT op."nomeConsorcio"
+        FROM header_arquivo ha
+        INNER JOIN header_lote hl ON hl."headerArquivoId" = ha.id
+        INNER JOIN detalhe_a da ON da."headerLoteId" = hl.id
+        INNER JOIN ordem_pagamento_agrupado_historico oph ON oph.id = da."ordemPagamentoAgrupadoHistoricoId"
+        INNER JOIN ordem_pagamento_agrupado opa ON opa.id = oph."ordemPagamentoAgrupadoId" OR opa."ordemPagamentoAgrupadoId" = oph."ordemPagamentoAgrupadoId"
+        INNER JOIN ordem_pagamento op ON op."ordemPagamentoAgrupadoId" = opa.id
+       WHERE ha.status = $1 AND op."nomeConsorcio" = ANY($2)
+       ORDER BY 1
+      `,
+      [HeaderArquivoStatus._2_remessaGerado, consorcios],
+    );
+    return linhas.map((l) => l.nomeConsorcio);
+  }
+
   public async limparPreparo(dataPagamento: Date, consorcios: string[]): Promise<ILimparPreparoResult> {
     const dtPagamentoStr = formatDateISODate(dataPagamento);
 

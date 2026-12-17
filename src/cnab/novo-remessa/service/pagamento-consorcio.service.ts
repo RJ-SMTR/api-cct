@@ -37,20 +37,39 @@ export class PagamentoConsorcioService {
    * HeaderArquivo/HeaderLote/DetalheA/DetalheB), sem gerar o TXT do CNAB nem enviar
    * para o SFTP do banco — essas duas últimas etapas ficam de fora por decisão de escopo.
    */
-  async prepararPagamentos(dataInicio: Date, dataFim: Date): Promise<IPagamentoConsorcioPreparado[]> {
+  async prepararPagamentos(dataInicio: Date, dataFim: Date, consorcio?: string): Promise<IPagamentoConsorcioPreparado[]> {
     const dataPagamento = getInicioDoDiaBrasilia();
+    const consorcios = consorcio ? await this.somenteConsorcio(consorcio) : CONSORCIOS;
 
     // Agrupamento pela procedure da main (`P_AGRUPAR_ORDENS`), a mesma usada pelos cron jobs.
-    await this.ordemPagamentoAgrupadoService.prepararPagamentoAgrupados(dataInicio, dataFim, dataPagamento, 'contaBilhetagem', CONSORCIOS);
-    const tiposAtualizados = await this.pagamentoConsorcioRepository.sincronizarTipoContaHistorico(dataPagamento, CONSORCIOS, dataInicio, dataFim);
+    await this.ordemPagamentoAgrupadoService.prepararPagamentoAgrupados(dataInicio, dataFim, dataPagamento, 'contaBilhetagem', consorcios);
+    const tiposAtualizados = await this.pagamentoConsorcioRepository.sincronizarTipoContaHistorico(dataPagamento, consorcios, dataInicio, dataFim);
     this.logger.log(`Consórcios agrupados (${tiposAtualizados} histórico(s) com tipo de conta ajustado)`);
 
-    await this.remessaService.prepararRemessa(dataInicio, dataFim, dataPagamento, CONSORCIOS, false);
+    await this.remessaService.prepararRemessa(dataInicio, dataFim, dataPagamento, consorcios, false);
 
-    return (await this.pagamentoConsorcioRepository.listarPreparados(dataPagamento, CONSORCIOS, {
+    return (await this.pagamentoConsorcioRepository.listarPreparados(dataPagamento, consorcios, {
       dataInicio,
       dataFim,
     })) as IPagamentoConsorcioPreparado[];
+  }
+
+  /**
+   * Pagamento individual. O arquivo leva tudo o que está preparado e não enviado, então só dá para
+   * pagar um consórcio sozinho se não houver outro esperando envio.
+   */
+  private async somenteConsorcio(consorcio: string): Promise<string[]> {
+    if (!CONSORCIOS.includes(consorcio)) {
+      throw new HttpException({ error: `Consórcio desconhecido: ${consorcio}.` }, HttpStatus.UNPROCESSABLE_ENTITY);
+    }
+    const outros = await this.pagamentoConsorcioRepository.consorciosAguardandoEnvio(CONSORCIOS.filter((c) => c !== consorcio));
+    if (outros.length > 0) {
+      throw new HttpException(
+        { error: `Há pagamentos de ${outros.join(', ')} preparados e ainda não enviados. Envie ou limpe o preparo antes de pagar só ${consorcio}.` },
+        HttpStatus.CONFLICT,
+      );
+    }
+    return [consorcio];
   }
 
   async atualizarValorBi(detalheAId: number, novoValor: number, senha: string, requestUserId: number) {

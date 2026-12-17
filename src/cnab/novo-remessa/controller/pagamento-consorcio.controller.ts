@@ -28,7 +28,7 @@ export class PagamentoConsorcioController {
   @ApiBearerAuth()
   @HttpCode(HttpStatus.OK)
   async preparar(@Body() dto: PagamentoConsorcioPrepararDto) {
-    return this.pagamentoConsorcioService.prepararPagamentos(parseInicioDoDia(dto.dataInicio), parseFimDoDia(dto.dataFim));
+    return this.pagamentoConsorcioService.prepararPagamentos(parseInicioDoDia(dto.dataInicio), parseFimDoDia(dto.dataFim), dto.consorcio);
   }
 
   @Patch('valor-bi/:detalheAId')
