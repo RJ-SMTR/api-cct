@@ -29,6 +29,7 @@ export class AgendamentoPagamentoController {
     return this.service.criar(dto, Number(req.user.id));
   }
 
+  /** Edita tipo, horário, recorrência e desconto de um agendamento existente. */
   @Put('agendamentos/:id')
   atualizar(@Param('id', ParseIntPipe) id: number, @Body() dto: AgendamentoPagamentoDto) {
     return this.service.atualizar(id, dto);
