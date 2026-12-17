@@ -28,11 +28,27 @@ describe('PagamentoConsorcioService: pagamento de um consórcio só', () => {
     expect(m.repo.consorciosAguardandoEnvio.mock.calls[0][0]).not.toContain('VLT');
   });
 
-  it('sem escolha, continua preparando todos', async () => {
-    const m = montar(['Intersul']);
+  it('sem escolha, prepara todos menos o Metrô', async () => {
+    const m = montar();
     await m.servico.prepararPagamentos(INICIO, FIM);
-    expect(m.remessa.prepararRemessa.mock.calls[0][3]).toHaveLength(9);
-    expect(m.repo.consorciosAguardandoEnvio).not.toHaveBeenCalled();
+    expect(m.agrupado.prepararPagamentoAgrupados.mock.calls[0][4]).toHaveLength(9);
+    expect(m.remessa.prepararRemessa.mock.calls[0][3]).not.toContain('Metrô');
+    expect(m.repo.consorciosAguardandoEnvio.mock.calls[0][0]).toEqual(['Metrô']);
+  });
+
+  it('o Metrô é preparado sozinho', async () => {
+    const m = montar();
+    await m.servico.prepararPagamentos(INICIO, FIM, 'Metrô');
+    expect(m.agrupado.prepararPagamentoAgrupados.mock.calls[0][4]).toEqual(['Metrô']);
+    expect(m.remessa.prepararRemessa.mock.calls[0][3]).toEqual(['Metrô']);
+    expect(m.repo.consorciosAguardandoEnvio.mock.calls[0][0]).toHaveLength(9);
+  });
+
+  it('com o Metrô esperando envio, não prepara os demais', async () => {
+    const m = montar(['Metrô']);
+    await expect(m.servico.prepararPagamentos(INICIO, FIM)).rejects.toMatchObject({ status: 409 });
+    await expect(m.servico.prepararPagamentos(INICIO, FIM, 'VLT')).rejects.toMatchObject({ status: 409 });
+    expect(m.agrupado.prepararPagamentoAgrupados).not.toHaveBeenCalled();
   });
 
   it('não prepara se outro consórcio espera envio, nem se o nome não existe', async () => {

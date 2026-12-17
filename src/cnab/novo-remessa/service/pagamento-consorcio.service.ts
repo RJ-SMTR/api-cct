@@ -18,6 +18,10 @@ import {
 
 /** Mesma lista usada pelo job de geração de remessa (cron-jobs.service.ts). */
 const CONSORCIOS = ['VLT', 'Intersul', 'Transcarioca', 'Internorte', 'MobiRio', 'Santa Cruz', 'MOBI-Rio BUM', 'TUSE', 'GTU'];
+/** Só são pagos sozinhos: nunca entram no preparo de "todos" nem dividem arquivo com outro consórcio. */
+const CONSORCIOS_SOMENTE_INDIVIDUAIS = ['Metrô'];
+/** Tudo o que esta tela lista, gera, envia e desfaz. */
+const TODOS_DA_TELA = [...CONSORCIOS, ...CONSORCIOS_SOMENTE_INDIVIDUAIS];
 
 @Injectable()
 export class PagamentoConsorcioService {
@@ -39,7 +43,7 @@ export class PagamentoConsorcioService {
    */
   async prepararPagamentos(dataInicio: Date, dataFim: Date, consorcio?: string): Promise<IPagamentoConsorcioPreparado[]> {
     const dataPagamento = getInicioDoDiaBrasilia();
-    const consorcios = consorcio ? await this.somenteConsorcio(consorcio) : CONSORCIOS;
+    const consorcios = consorcio ? await this.somenteConsorcio(consorcio) : await this.consorciosJuntos();
 
     // Agrupamento pela procedure da main (`P_AGRUPAR_ORDENS`), a mesma usada pelos cron jobs.
     await this.ordemPagamentoAgrupadoService.prepararPagamentoAgrupados(dataInicio, dataFim, dataPagamento, 'contaBilhetagem', consorcios);
@@ -59,10 +63,10 @@ export class PagamentoConsorcioService {
    * pagar um consórcio sozinho se não houver outro esperando envio.
    */
   private async somenteConsorcio(consorcio: string): Promise<string[]> {
-    if (!CONSORCIOS.includes(consorcio)) {
+    if (!TODOS_DA_TELA.includes(consorcio)) {
       throw new HttpException({ error: `Consórcio desconhecido: ${consorcio}.` }, HttpStatus.UNPROCESSABLE_ENTITY);
     }
-    const outros = await this.pagamentoConsorcioRepository.consorciosAguardandoEnvio(CONSORCIOS.filter((c) => c !== consorcio));
+    const outros = await this.pagamentoConsorcioRepository.consorciosAguardandoEnvio(TODOS_DA_TELA.filter((c) => c !== consorcio));
     if (outros.length > 0) {
       throw new HttpException(
         { error: `Há pagamentos de ${outros.join(', ')} preparados e ainda não enviados. Envie ou limpe o preparo antes de pagar só ${consorcio}.` },
@@ -70,6 +74,18 @@ export class PagamentoConsorcioService {
       );
     }
     return [consorcio];
+  }
+
+  /** O preparo de "todos": fica bloqueado enquanto um consórcio individual espera envio. */
+  private async consorciosJuntos(): Promise<string[]> {
+    const sozinhos = await this.pagamentoConsorcioRepository.consorciosAguardandoEnvio(CONSORCIOS_SOMENTE_INDIVIDUAIS);
+    if (sozinhos.length > 0) {
+      throw new HttpException(
+        { error: `Há pagamentos de ${sozinhos.join(', ')} preparados e ainda não enviados. Envie ou limpe o preparo antes de preparar os demais consórcios.` },
+        HttpStatus.CONFLICT,
+      );
+    }
+    return CONSORCIOS;
   }
 
   async atualizarValorBi(detalheAId: number, novoValor: number, senha: string, requestUserId: number) {
@@ -109,7 +125,7 @@ export class PagamentoConsorcioService {
    */
   async limparPreparoAtual(): Promise<ILimparPreparoResult> {
     const dataPagamento = getInicioDoDiaBrasilia();
-    return this.pagamentoConsorcioRepository.limparPreparo(dataPagamento, CONSORCIOS);
+    return this.pagamentoConsorcioRepository.limparPreparo(dataPagamento, TODOS_DA_TELA);
   }
 
   /**
@@ -119,11 +135,11 @@ export class PagamentoConsorcioService {
    */
   /** Preparados de hoje, para a tela mostrar o que já está pronto (ex.: preparado pelo agendador). */
   async listarPreparadosAtual() {
-    return this.pagamentoConsorcioRepository.listarPreparados(getInicioDoDiaBrasilia(), CONSORCIOS);
+    return this.pagamentoConsorcioRepository.listarPreparados(getInicioDoDiaBrasilia(), TODOS_DA_TELA);
   }
 
   async gerarRemessa(): Promise<ICnabInfo[]> {
-    return this.remessaService.gerarCnabText(HeaderName.CONSORCIO, false, false, CONSORCIOS);
+    return this.remessaService.gerarCnabText(HeaderName.CONSORCIO, false, false, TODOS_DA_TELA);
   }
 
   /**
@@ -142,7 +158,7 @@ export class PagamentoConsorcioService {
       throw new HttpException({ error: 'Senha incorreta.' }, HttpStatus.UNPROCESSABLE_ENTITY);
     }
 
-    const listCnab = await this.remessaService.gerarCnabText(HeaderName.CONSORCIO, false, false, CONSORCIOS);
+    const listCnab = await this.remessaService.gerarCnabText(HeaderName.CONSORCIO, false, false, TODOS_DA_TELA);
     if (listCnab.length === 0) {
       throw new HttpException({ error: 'Nenhuma remessa gerada para enviar.' }, HttpStatus.BAD_REQUEST);
     }
