@@ -39,8 +39,9 @@ bruto de R$ 100.000,00, débito à parte de 5% e R$ 1.000,00 retidos:
 - Cada desconto incide sobre o bruto do consórcio no ciclo, e os descontos se somam. Com mais de um pagamento, o valor
   é rateado pelo bruto e a sobra de centavos fica no maior.
 - O ciclo vem da `dataOrdem`. O desconto em R$ é retirado uma vez por ciclo, mesmo com mais de um preparo.
-- Se os descontos alcançam o bruto, o consórcio fica fora da remessa, as ordens são desagrupadas e o motivo vai para o
-  log. Os demais seguem.
+- Se os descontos de um ciclo alcançam o bruto das ordens daquele ciclo no preparo, o consórcio inteiro fica fora da
+  remessa, inclusive os valores de outros ciclos. As ordens são desagrupadas e o motivo vai para o log. Os demais
+  consórcios seguem.
 - Se o cadastro não puder ser lido, o preparo para antes de agrupar. Nada é preparado pelo bruto.
 
 **O cadastro só recebe inserções.** Alterar ou encerrar cria uma versão nova do mesmo desconto, com autor e data. Um ciclo
@@ -70,8 +71,11 @@ API (`api-cct`) e telas (`app-cct`) vão para produção juntas. Na ordem:
 
 - A necessidade de saldo prevista para a Intersul sobe, porque o débito à parte também sai da conta.
 - Ciclos anteriores à implantação aparecem no "Próximo pagamento" sem os descontos antigos.
-- A tela Pagamentos > Consórcios não avisa quando um consórcio fica fora da remessa. O motivo aparece no "Próximo
-  pagamento" e no log.
+- A tela Pagamentos > Consórcios não avisa quando um consórcio fica fora da remessa. O motivo está sempre no log, e o
+  "Próximo pagamento" só o mostra quando os descontos alcançam o bruto do ciclo exibido. Uma sobra pequena de outro ciclo,
+  que não supera um desconto em R$ ainda não retirado, tira o consórcio da remessa sem aviso nas telas.
+- Editar o "Valor BI" da Intersul muda o arquivo, mas, ao efetivar, o retorno registra o bruto menos os retidos, e não o
+  valor digitado. A regra do retorno é anterior a esta decisão.
 - A conciliação do extrato (ADR 0024) estima a parte da Intersul sobre o valor efetivado. Com um desconto `retido` na
   Intersul, esse valor não é mais o bruto, e a saída pode aparecer como aproximada quando o `DEBITO AUTORIZADO` cai em
   outro dia. Não altera pagamento e ainda não foi testado com dados reais.
