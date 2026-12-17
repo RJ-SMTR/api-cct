@@ -45,7 +45,7 @@ Tela Pagamentos > Descontos para cadastrar, por consórcio da Conta Bilhetagem, 
 
 ### Declined / Undiscussed Gray Areas → Assumptions
 
-- Arredondamento, precisão dos valores, tamanho do descritivo e comparação do bloqueio com o bruto do preparo foram decididos pelo agente. Estão na spec como "n - padrão razoável".
+- Arredondamento, precisão dos valores, e tamanho do descritivo foram decididos pelo agente. Estão na spec como "n - padrão razoável".
 
 ---
 
