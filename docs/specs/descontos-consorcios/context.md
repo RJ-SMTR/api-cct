@@ -32,6 +32,7 @@ Tela Pagamentos > Descontos para cadastrar, por consórcio da Conta Bilhetagem, 
 ### Desconto maior ou igual ao bruto
 
 - Bloqueia só o preparo desse consórcio nesse ciclo. Os outros consórcios seguem.
+- A comparação é com o bruto deste preparo: o que falta retirar no ciclo contra o bruto das ordens sendo preparadas.
 - O motivo aparece na resposta do preparo manual, na execução do agendamento e no "Próximo pagamento".
 
 ### "Valor BI"
@@ -40,11 +41,10 @@ Tela Pagamentos > Descontos para cadastrar, por consórcio da Conta Bilhetagem, 
 
 ### Agent's Discretion
 
-- Consórcios do cadastro, acesso, ciclo pela `dataOrdem`, regra de vigência, soma de vários descontos, ciclo enviado, versões no alterar e no encerrar, preparado que não muda e pagamento descartado. São padrões do agente, listados no chat mas não confirmados um a um. Estão na spec como "a confirmar".
+- Consórcios do cadastro, acesso, ciclo pela `dataOrdem`, regra de vigência, soma de vários descontos, ciclo enviado, versões no alterar e no encerrar, preparado que não muda e pagamento descartado. Propostos pelo agente e aprovados pelo usuário em 2026-12-17.
 
 ### Declined / Undiscussed Gray Areas → Assumptions
 
-- Base de comparação do bloqueio: em aberto, perguntada ao usuário.
 - Arredondamento, precisão dos valores, tamanho do descritivo e comparação do bloqueio com o bruto do preparo foram decididos pelo agente. Estão na spec como "n - padrão razoável".
 
 ---
