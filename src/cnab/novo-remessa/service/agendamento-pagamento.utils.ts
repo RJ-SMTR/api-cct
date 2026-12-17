@@ -50,11 +50,17 @@ export function periodoDoPagamento(dataExecucao: string): { dataInicio: string; 
   return null;
 }
 
-/** Metrô: na segunda paga sábado, domingo e segunda; de terça a sexta, o próprio dia. */
-export function periodoDoMetro(dataExecucao: string): { dataInicio: string; dataFim: string } | null {
-  const dia = diaDaSemana(dataExecucao);
-  if (!DIAS_METRO.includes(dia)) return null;
-  const inicio = dia === 1 ? paraIso(deIso(dataExecucao) - 2 * DIA_MS) : dataExecucao;
+/** Dia útil do Metrô: segunda a sexta que não seja feriado cadastrado. */
+const diaUtil = (iso: string, feriados: ReadonlySet<string>) => DIAS_METRO.includes(diaDaSemana(iso)) && !feriados.has(iso);
+
+/**
+ * Metrô: paga o próprio dia e tudo desde o último dia útil. Na segunda, sábado, domingo e segunda; depois de um
+ * feriado, também o feriado. Fim de semana e feriado não têm execução.
+ */
+export function periodoDoMetro(dataExecucao: string, feriados: ReadonlySet<string> = new Set()): { dataInicio: string; dataFim: string } | null {
+  if (!diaUtil(dataExecucao, feriados)) return null;
+  let inicio = dataExecucao;
+  for (let anterior = paraIso(deIso(inicio) - DIA_MS); !diaUtil(anterior, feriados); anterior = paraIso(deIso(inicio) - DIA_MS)) inicio = anterior;
   return { dataInicio: inicio, dataFim: dataExecucao };
 }
 

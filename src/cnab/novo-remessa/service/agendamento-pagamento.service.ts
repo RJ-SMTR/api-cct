@@ -221,7 +221,9 @@ export class AgendamentoPagamentoService {
 
     let reservadas = 0;
     for (const agendamento of candidatos.filter((c) => estaNaHora(c, agora))) {
-      const periodo = agendamento.tipo === 'metro' ? periodoDoMetro(agora.data) : periodoDoPagamento(agora.data);
+      const periodo = agendamento.tipo === 'metro' ? periodoDoMetro(agora.data, await this.feriados()) : periodoDoPagamento(agora.data);
+      // Feriado: o Metrô não roda; o próximo dia útil cobre o período.
+      if (!periodo && agendamento.tipo === 'metro') continue;
       // A restrição única (agendamento, dia) garante uma execução por dia, mesmo com mais de uma instância.
       const reserva = await this.dataSource.query(
         `INSERT INTO public.execucao_agendamento_pagamento (agendamento_id, tipo, data_execucao, data_pagamento, periodo_inicio, periodo_fim, status, mensagem)
@@ -242,6 +244,11 @@ export class AgendamentoPagamentoService {
       if (periodo) this.enfileirar(Number(reserva[0].id), agendamento, periodo);
     }
     return reservadas;
+  }
+
+  private async feriados(): Promise<Set<string>> {
+    const linhas: { data: string }[] = await this.dataSource.query(`SELECT data::text AS data FROM public.feriado`);
+    return new Set(linhas.map((l) => l.data));
   }
 
   /** Uma execução por vez: o preparo mexe nas mesmas tabelas e os modais guardam estado em memória. */
