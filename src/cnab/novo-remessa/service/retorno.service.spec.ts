@@ -20,10 +20,11 @@ beforeAll(() => {
 });
 
 /** Monta o objeto que o parser produziria para um registro do retorno. */
-function makeRegistro(ocorrenciaDetalheA: string, cpf = '55032451720', valor = 4497.6) {
+function makeRegistro(ocorrenciaDetalheA: string, cpf = '55032451720', valor = 4497.6, numeroDocumentoEmpresa = 1) {
   return {
     detalheA: {
       ocorrencias: { value: ocorrenciaDetalheA.padEnd(10, ' ') },
+      numeroDocumentoEmpresa: { convertedValue: numeroDocumentoEmpresa },
       valorLancamento: { convertedValue: valor },
       dataVencimento: { convertedValue: new Date('2026-01-01') },
       codigoBancoDestino: { convertedValue: '104' },
@@ -64,27 +65,37 @@ describe('RetornoService', () => {
   const atualizar = (lote: any, registro: any, detalheA: any) =>
     (service as any).atualizarStatusRemessaHistorico(lote, registro, detalheA);
 
-  describe('acrescimo de 5% do Intersul', () => {
+  describe('valor cheio do Intersul ao efetivar', () => {
     const CNPJ_INTERSUL = '12464869000176';
 
-    it('Aguardando + "00" no Intersul => Efetivado e valorLancamento x 1,05', async () => {
+    // Regressao (13/11/2026, detalhe_a 404802): o lote leva 95% da OPA (2.016.620,00, truncado) e o banco debita os
+    // outros 5% como DEBITO AUTORIZADO. O valorLancamento efetivado tem de ser o valor cheio (= valorRealEfetivado =
+    // valorTotal da OPA), nao lote x 1,05 = 2.117.451,00 (99,75%).
+    it('Efetivado no Intersul => valorLancamento passa ao valor cheio (valorRealEfetivado), nao lote x 1,05', async () => {
       opaService.getHistorico.mockResolvedValue([makeHistorico(10, StatusRemessaEnum.AguardandoPagamento)]);
-      const detalheA = { id: 7, valorLancamento: 1000 };
+      const detalheA = { id: 404802, valorLancamento: '2016620.00', valorRealEfetivado: '2122757.90' };
+      await atualizar(makeLote('00'), makeRegistro('00', CNPJ_INTERSUL), detalheA);
+      expect(detalheAService.atualizarValorLancamento).toHaveBeenCalledWith(404802, 2122757.9);
+    });
+
+    it('Aguardando + "00" no Intersul => Efetivado e valorLancamento = valorRealEfetivado', async () => {
+      opaService.getHistorico.mockResolvedValue([makeHistorico(10, StatusRemessaEnum.AguardandoPagamento)]);
+      const detalheA = { id: 7, valorLancamento: 950, valorRealEfetivado: 1000 };
       await atualizar(makeLote('00'), makeRegistro('00', CNPJ_INTERSUL), detalheA);
       expect(opaService.saveStatusHistorico).toHaveBeenCalledWith(expect.objectContaining({ id: 10 }), StatusRemessaEnum.Efetivado);
-      expect(detalheAService.atualizarValorLancamento).toHaveBeenCalledWith(7, 1050);
+      expect(detalheAService.atualizarValorLancamento).toHaveBeenCalledWith(7, 1000);
     });
 
-    it('arredonda para 2 casas', async () => {
+    it('sem valorRealEfetivado, recompoe o valor cheio como lote / 0,95 (2 casas)', async () => {
       opaService.getHistorico.mockResolvedValue([makeHistorico(10, StatusRemessaEnum.AguardandoPagamento)]);
       await atualizar(makeLote('00'), makeRegistro('00', CNPJ_INTERSUL), { id: 7, valorLancamento: '123.45' });
-      expect(detalheAService.atualizarValorLancamento).toHaveBeenCalledWith(7, 129.62);
+      expect(detalheAService.atualizarValorLancamento).toHaveBeenCalledWith(7, 129.95);
     });
 
-    it('NaoEfetivado reaberto com "00" no Intersul tambem recebe o acrescimo', async () => {
+    it('NaoEfetivado reaberto com "00" no Intersul tambem passa ao valor cheio', async () => {
       opaService.getHistorico.mockResolvedValue([makeHistorico(10, StatusRemessaEnum.NaoEfetivado)]);
-      await atualizar(makeLote('00'), makeRegistro('00', CNPJ_INTERSUL), { id: 7, valorLancamento: 200 });
-      expect(detalheAService.atualizarValorLancamento).toHaveBeenCalledWith(7, 210);
+      await atualizar(makeLote('00'), makeRegistro('00', CNPJ_INTERSUL), { id: 7, valorLancamento: 190, valorRealEfetivado: 200 });
+      expect(detalheAService.atualizarValorLancamento).toHaveBeenCalledWith(7, 200);
     });
 
     it('outro favorecido nao recebe acrescimo', async () => {
@@ -257,6 +268,23 @@ describe('RetornoService', () => {
       expect(opaService.saveStatusHistorico).not.toHaveBeenCalled();
       expect(CustomLogger.prototype.warn).toHaveBeenCalledWith(expect.stringContaining('sem detalheA correspondente'));
       expect(sftpService.moveToBackup).toHaveBeenCalledWith('retorno.ret', SftpBackupFolder.RetornoSuccess, 'RAW');
+    });
+
+    it('rejeição devolvida no lote de outra conta (CETT) => busca o pagamento também pelo número do documento enviado', async () => {
+      // Retorno real smtr_prefeiturarj_21102026_150623.ret: a Caixa devolveu as rejeições da remessa NSA 1268 (conta
+      // rotativo) em lotes com a conta CETT; só o número do documento identifica o pagamento.
+      const loteCett = makeLote('00', [makeRegistro('ANHO', '12345678901', 592.2, 318986)]);
+      loteCett.headerLote.numeroConta = { value: '000600071083' };
+      parseMock.mockReturnValue({ lotes: [loteCett] });
+      detalheAService.getDetalheARetorno.mockResolvedValue([{ id: 368932 } as any]);
+      opaService.getHistorico.mockResolvedValue([makeHistorico(608745, StatusRemessaEnum.PreparadoParaEnvio)]);
+
+      await service.salvarRetorno(cnab);
+
+      expect(detalheAService.getDetalheARetorno).toHaveBeenCalledWith(
+        '12345678901', 592.2, new Date('2026-01-01'), '000600071083', 318986);
+      expect(opaService.saveStatusHistorico).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 608745, motivoStatusRemessa: 'ANHO' }), StatusRemessaEnum.NaoEfetivado);
     });
 
     it('erro no processamento => loga error e move para o backup de falha', async () => {

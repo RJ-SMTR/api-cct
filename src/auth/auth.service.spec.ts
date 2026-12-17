@@ -192,7 +192,7 @@ describe('AuthService', () => {
       user.status = { id: StatusEnum.inactive } as any;
 
       jest.spyOn(usersService, 'findManyByNormalizedCpf').mockResolvedValue([user]);
-      jest.spyOn(bcrypt, 'compare').mockImplementation(async () => true);
+      jest.spyOn(bcrypt, 'compare').mockImplementation(() => Promise.resolve(true));
       const sign = jest.spyOn(jwtService, 'sign').mockReturnValue('token');
 
       await expect(

@@ -179,7 +179,7 @@ export class DetalheARepository {
   }
 
 
-  async getDetalheARetorno(cpf: string, valorLancamento: number, dataVencimento: Date, contaPagador?: string) {
+  async getDetalheARetorno(cpf: string, valorLancamento: number, dataVencimento: Date, contaPagador?: string, numeroDocumentoEmpresa?: number) {
     // Casa o registro do retorno (CPF do detalheB + valor do detalheA) com o
     // detalhe_a local. O usuario e resolvido por "userId" (estavel mesmo se o
     // vanzeiro trocar de conta apos a remessa). 4 unioes:
@@ -187,6 +187,7 @@ export class DetalheARepository {
     //  ordem "pai" de pendente (a ordem fica nas OPAs "filhas")}
     // + a remessa de gratuidade (conta CETT), cujas ordens apontam para a OPA por
     // "ordemPagamentoAgrupadoGratuidadeId" (e nao por "ordemPagamentoAgrupadoId").
+    // + a gratuidade PENDENTE: a remessa fica na OPA pai e as ordens de gratuidade nas OPAs filhas.
     // + o PAGAMENTO UNICO (conta CETT): as ordens ficam em ordem_pagamento_unico, ligadas a OPA por "idOrdemPagamento" (texto)
     // e o operador nem sempre e usuario, entao o CPF/CNPJ vem da propria ordem unica. Sem este ramo o retorno do banco era
     // lido, nao casava com nenhum pagamento e o arquivo ia para o backup de sucesso sem baixar nada (remessa 1108, 05/10/2026).
@@ -203,6 +204,10 @@ export class DetalheARepository {
         and da."valorLancamento" = $2
         and da."dataVencimento"::date = $3::date
         and ($4::text is null
+          -- A Caixa devolve rejeições (ANHO, AL, AR...) em lotes da conta CETT mesmo quando a remessa saiu de outra conta
+          -- (retorno 21102026_150623 da remessa NSA 1268, conta rotativo). O número do documento que enviamos, junto com
+          -- CPF, valor e data, identifica o pagamento: nesse caso a conta do lote não descarta.
+          or ($5::int is not null and da."numeroDocumentoEmpresa" = $5)
           or not exists (select 1 from pagador pg where ltrim(pg.conta, '0') = $4)
           or exists (select 1 from pagador pg where pg.id = opa."pagadorId" and ltrim(pg.conta, '0') = $4))`;
 
@@ -234,7 +239,8 @@ export class DetalheARepository {
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     try {
-      const result: any[] = await queryRunner.query(query, [cpf, valorLancamento, dataVencimento, contaNormalizada]);
+      const documento = Number.isInteger(numeroDocumentoEmpresa) && (numeroDocumentoEmpresa as number) > 0 ? numeroDocumentoEmpresa : null;
+      const result: any[] = await queryRunner.query(query, [cpf, valorLancamento, dataVencimento, contaNormalizada, documento]);
       return result.map((i) => new DetalheA(i));
     } finally {
       await queryRunner.release();

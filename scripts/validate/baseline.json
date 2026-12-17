@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-11",
+  "generatedAt": "2026-11-24",
   "node": "v18.16.0",
   "passingSuites": [
     "scripts/validate/boundaries.spec.ts",
@@ -22,6 +22,7 @@
     "src/cnab/novo-remessa/repository/dashboard-pagamentos.repository.conta.spec.ts",
     "src/cnab/novo-remessa/repository/dashboard-pagamentos.repository.gratuidade-pendente.spec.ts",
     "src/cnab/novo-remessa/repository/ordem-pagamento-pendentes.spec.ts",
+    "src/cnab/novo-remessa/repository/ordem-pagamento.repository.antifraude.spec.ts",
     "src/cnab/novo-remessa/repository/ordem-pagamento.repository.save.spec.ts",
     "src/cnab/novo-remessa/repository/pagamento-pendente.repository.limpar.spec.ts",
     "src/cnab/novo-remessa/service/dashboard-pagamentos.service.spec.ts",
