@@ -9,7 +9,7 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 ---
 
 **Design**: `docs/specs/descontos-consorcios/design.md`
-**Status**: Draft
+**Status**: Approved (2026-12-17)
 
 Repositórios e worktrees:
 - API: `api-cct/.claude/worktrees/descontos-v2`, branch `feat/descontos-consorcios-api-v2`.

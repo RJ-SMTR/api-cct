@@ -9,5 +9,8 @@
 
 ## Handoff
 
-- Fase: Design aprovado em 2026-12-17. Tasks escritas (28 tarefas, T0 a T27, 7 fases), aguardando aprovação. Próximo: Execute.
+- Fase: Specify, Design e Tasks aprovados em 2026-12-17. Execute não começou.
+- Próximo passo: T0, o ambiente de teste local (banco `api_teste_descontos` e `.env` do worktree). Ferramentas aprovadas: skill `tdd` nas tarefas de código da API, `domain-modeling` no T27, nenhum MCP.
+- Em aberto: o modo de execução. A proposta era subagentes em 4 lotes (F1+F2, F3, F4+F5, F6+F7); o usuário decidiu encerrar antes de escolher.
+- Ambiente: `npm ci` com Node 18.16.0 feito nos dois worktrees. O banco `api_teste_descontos` ainda não existe.
 - Branches: `feat/descontos-consorcios-api-v2` (worktree `api-cct/.claude/worktrees/descontos-v2`) e `feat/descontos-consorcios-v2` (worktree `app-cct/.claude/worktrees/descontos-v2`), ambas a partir de `origin/main`, sem push.
