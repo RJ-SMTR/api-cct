@@ -36,7 +36,8 @@ export interface ExecucaoAgendamento {
   id: number;
   tipo: TipoAgendamento;
   dataPagamento: string;
-  status: 'preparando' | 'preparado' | 'erro';
+  /** `gerado`: preparado e com arquivo de remessa pronto para conferir e enviar (manualmente). */
+  status: 'preparando' | 'preparado' | 'gerado' | 'erro';
   mensagem: string | null;
   periodoInicio: string | null;
   periodoFim: string | null;
@@ -58,8 +59,8 @@ const LIMITE_EXECUCOES = 50;
 const erro = (mensagem: string, status = HttpStatus.UNPROCESSABLE_ENTITY) => new HttpException({ error: mensagem }, status);
 
 /**
- * Roda, no horário agendado, só o preparo dos pagamentos (agrupar e preparar a remessa), com o período
- * da terça ou da sexta. Gerar o arquivo e enviar ao banco continuam manuais.
+ * Roda, no horário agendado, o preparo dos pagamentos (agrupar e preparar a remessa), com o período da terça ou
+ * da sexta, e gera o arquivo. Conferir e enviar ao banco continuam manuais.
  */
 @Injectable()
 export class AgendamentoPagamentoService {
@@ -92,7 +93,7 @@ export class AgendamentoPagamentoService {
     }));
   }
 
-  async criar(dto: AgendamentoPagamentoDto, usuarioId: number): Promise<AgendamentoPagamento[]> {
+  private validar(dto: AgendamentoPagamentoDto) {
     const agora = agoraEmBrasilia();
     let diasSemana: number[] | null = null;
     let data: string | null = null;
@@ -113,6 +114,11 @@ export class AgendamentoPagamentoService {
     const descontar = dto.tipo === 'guardadores' && dto.descontarIndevido === true;
     const valorDesconto = descontar ? dto.valorDescontoIndevido ?? VALOR_MAXIMO_DESCONTO_INDEVIDO_PADRAO : null;
 
+    return { diasSemana, data, descontar, valorDesconto };
+  }
+
+  async criar(dto: AgendamentoPagamentoDto, usuarioId: number): Promise<AgendamentoPagamento[]> {
+    const { diasSemana, data, descontar, valorDesconto } = this.validar(dto);
     await this.dataSource.query(
       `INSERT INTO public.agendamento_pagamento (tipo, hora, recorrente, dias_semana, data_unica, criado_por, descontar_indevido, valor_desconto_indevido)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
@@ -121,9 +127,31 @@ export class AgendamentoPagamentoService {
     return this.listar();
   }
 
+  /**
+   * Muda um agendamento existente. O que já rodou hoje não roda de novo (uma execução por agendamento por dia),
+   * e um agendamento único volta a ficar ativo, pois recebeu uma data que ainda vai chegar.
+   */
+  async atualizar(id: number, dto: AgendamentoPagamentoDto): Promise<AgendamentoPagamento[]> {
+    const { diasSemana, data, descontar, valorDesconto } = this.validar(dto);
+    const atualizados = await this.dataSource.query(
+      `UPDATE public.agendamento_pagamento
+          SET tipo = $2, hora = $3, recorrente = $4, dias_semana = $5, data_unica = $6, descontar_indevido = $7, valor_desconto_indevido = $8,
+              ativo = CASE WHEN $4 THEN ativo ELSE true END
+        WHERE id = $1 AND excluido_em IS NULL RETURNING id`,
+      [id, dto.tipo, dto.hora, dto.recorrente, diasSemana, data, descontar, valorDesconto],
+    );
+    if (this.linhasAfetadas(atualizados) === 0) throw erro('Agendamento não encontrado.', HttpStatus.NOT_FOUND);
+    return this.listar();
+  }
+
+  /** O driver do Postgres devolve UPDATE ... RETURNING como [linhas, quantidade]. */
+  private linhasAfetadas(resultado: any[]): number {
+    return Array.isArray(resultado?.[0]) ? resultado[0].length : resultado?.length ?? 0;
+  }
+
   async ativar(id: number, ativo: boolean): Promise<AgendamentoPagamento[]> {
     const atualizados = await this.dataSource.query(`UPDATE public.agendamento_pagamento SET ativo = $2 WHERE id = $1 AND excluido_em IS NULL RETURNING id`, [id, ativo]);
-    if (atualizados.length === 0) throw erro('Agendamento não encontrado.', HttpStatus.NOT_FOUND);
+    if (this.linhasAfetadas(atualizados) === 0) throw erro('Agendamento não encontrado.', HttpStatus.NOT_FOUND);
     return this.listar();
   }
 
@@ -133,7 +161,7 @@ export class AgendamentoPagamentoService {
       `UPDATE public.agendamento_pagamento SET excluido_em = now(), ativo = false WHERE id = $1 AND excluido_em IS NULL RETURNING id`,
       [id],
     );
-    if (excluidos.length === 0) throw erro('Agendamento não encontrado.', HttpStatus.NOT_FOUND);
+    if (this.linhasAfetadas(excluidos) === 0) throw erro('Agendamento não encontrado.', HttpStatus.NOT_FOUND);
     return this.listar();
   }
 
@@ -214,7 +242,8 @@ export class AgendamentoPagamentoService {
     this.logger.log(`Preparando ${agendamento.tipo} (${periodo.dataInicio} a ${periodo.dataFim}), agendamento ${agendamento.id}`);
     try {
       await this.preparar(agendamento, periodo);
-      await this.finalizar(execucaoId, 'preparado', null);
+      const { status, mensagem } = await this.gerarArquivo(agendamento.tipo);
+      await this.finalizar(execucaoId, status, mensagem);
     } catch (error) {
       const mensagem = String(error?.response?.error ?? error?.message ?? 'Erro desconhecido ao preparar.').slice(0, 500);
       this.logger.error(`Falha ao preparar ${agendamento.tipo}: ${mensagem}`, error?.stack);
@@ -243,7 +272,29 @@ export class AgendamentoPagamentoService {
     }
   }
 
-  private async finalizar(execucaoId: number, status: 'preparado' | 'erro', mensagem: string | null) {
+  /**
+   * Gera o arquivo de remessa do que foi preparado. Não envia nada ao banco. Se falhar, o preparo continua valendo e
+   * o arquivo pode ser gerado pela tela do pagamento.
+   */
+  private async gerarArquivo(tipo: TipoAgendamento): Promise<{ status: 'preparado' | 'gerado'; mensagem: string | null }> {
+    try {
+      const arquivos =
+        tipo === 'consorcios'
+          ? await this.consorcios.gerarRemessa()
+          : tipo === 'guardadores'
+          ? await this.guardadores.gerarRemessa()
+          : await this.modais.gerarRemessa(tipo === 'gratuidade');
+      if (!arquivos?.length) return { status: 'preparado', mensagem: 'Nenhum pagamento para gerar arquivo.' };
+      const nsas = arquivos.map((a) => a.headerArquivo?.nsa).filter((nsa) => nsa != null);
+      return { status: 'gerado', mensagem: nsas.length ? `Arquivo gerado (NSA ${nsas.join(', ')}). Confira e envie ao banco.` : 'Arquivo gerado. Confira e envie ao banco.' };
+    } catch (error) {
+      const motivo = String(error?.response?.error ?? error?.message ?? 'erro desconhecido').slice(0, 400);
+      this.logger.error(`Preparado, mas falhou a geração do arquivo de ${tipo}: ${motivo}`, error?.stack);
+      return { status: 'preparado', mensagem: `Preparado, mas a geração do arquivo falhou: ${motivo}` };
+    }
+  }
+
+  private async finalizar(execucaoId: number, status: 'preparado' | 'gerado' | 'erro', mensagem: string | null) {
     await this.dataSource.query(`UPDATE public.execucao_agendamento_pagamento SET status = $2, mensagem = $3, finalizado_em = now() WHERE id = $1`, [execucaoId, status, mensagem]);
   }
 }

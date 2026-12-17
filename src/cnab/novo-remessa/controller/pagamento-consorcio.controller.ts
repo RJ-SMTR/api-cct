@@ -71,6 +71,15 @@ export class PagamentoConsorcioController {
     return this.pagamentoConsorcioService.limparPreparoAtual();
   }
 
+  @Get('preparados')
+  @Roles(RoleEnum.master, RoleEnum.admin)
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  async listarPreparados() {
+    return this.pagamentoConsorcioService.listarPreparadosAtual();
+  }
+
   @Post('gerar-remessa')
   @Roles(RoleEnum.master, RoleEnum.admin)
   @UseGuards(AuthGuard('jwt'), RolesGuard)

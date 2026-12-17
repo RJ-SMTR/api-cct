@@ -11,7 +11,10 @@ import { parseFimDoDia, parseInicioDoDia } from 'src/utils/date-utils';
 import { PagamentoModalService } from '../service/pagamento-modal.service';
 import { PagamentoConsorcioPrepararDto } from '../dto/pagamento-consorcio-preparar.dto';
 import { PagamentoRenovarNsaDto } from '../dto/pagamento-renovar-nsa.dto';
-import { PagamentoConsorcioEnviarBancoDto } from '../dto/pagamento-consorcio-enviar-banco.dto';
+import { PagamentoModalArquivoDto, PagamentoModalEnviarBancoDto } from '../dto/pagamento-modal-arquivo.dto';
+
+/** Sem informar, o serviço vale o modo do último preparo. */
+const lerGratuidade = (valor?: string) => (valor === undefined ? undefined : String(valor) === 'true');
 
 @ApiTags('PagamentoModal')
 @Controller({
@@ -57,8 +60,9 @@ export class PagamentoModalController {
     @Query('page', new ParseNumberPipe({ min: 1, optional: true })) page?: number,
     @Query('pageSize', new ParseNumberPipe({ min: 1, optional: true })) pageSize?: number,
     @Query('busca') busca?: string,
+    @Query('gratuidade') gratuidade?: string,
   ) {
-    return this.pagamentoModalService.listarPreparadosAtual(page, pageSize, busca);
+    return this.pagamentoModalService.listarPreparadosAtual(page, pageSize, busca, lerGratuidade(gratuidade));
   }
 
   @Get('valor-bi/:detalheAId/detalhamento')
@@ -94,8 +98,8 @@ export class PagamentoModalController {
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @ApiBearerAuth()
   @HttpCode(HttpStatus.OK)
-  async gerarRemessa() {
-    return this.pagamentoModalService.gerarRemessa();
+  async gerarRemessa(@Body() dto: PagamentoModalArquivoDto) {
+    return this.pagamentoModalService.gerarRemessa(dto?.gratuidade);
   }
 
   @Post('enviar-banco')
@@ -103,7 +107,7 @@ export class PagamentoModalController {
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @ApiBearerAuth()
   @HttpCode(HttpStatus.OK)
-  async enviarBanco(@Request() request: IRequest, @Body() dto: PagamentoConsorcioEnviarBancoDto) {
-    return this.pagamentoModalService.enviarParaBanco(dto.senha, request.user.id);
+  async enviarBanco(@Request() request: IRequest, @Body() dto: PagamentoModalEnviarBancoDto) {
+    return this.pagamentoModalService.enviarParaBanco(dto.senha, request.user.id, dto.gratuidade);
   }
 }

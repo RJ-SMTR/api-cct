@@ -12,9 +12,9 @@ function montar(candidatos: any[], reservas: (any[] | undefined)[] = []) {
       return Promise.resolve([]);
     }),
   };
-  const consorcios = { prepararPagamentos: jest.fn().mockResolvedValue([]) };
-  const guardadores = { prepararPagamentos: jest.fn().mockResolvedValue([]) };
-  const modais = { prepararPagamentos: jest.fn().mockResolvedValue(undefined), getStatusPreparacao: jest.fn().mockReturnValue({ preparando: false, erro: null }) };
+  const consorcios = { prepararPagamentos: jest.fn().mockResolvedValue([]), gerarRemessa: jest.fn().mockResolvedValue([]) };
+  const guardadores = { prepararPagamentos: jest.fn().mockResolvedValue([]), gerarRemessa: jest.fn().mockResolvedValue([]) };
+  const modais = { gerarRemessa: jest.fn().mockResolvedValue([]), prepararPagamentos: jest.fn().mockResolvedValue(undefined), getStatusPreparacao: jest.fn().mockReturnValue({ preparando: false, erro: null }) };
   const servico = new AgendamentoPagamentoService(dataSource as any, consorcios as any, modais as any, guardadores as any);
   const concluir = () => (servico as any).emFila as Promise<void>;
   return { servico, dataSource, consultas, consorcios, guardadores, modais, concluir };
@@ -35,7 +35,7 @@ describe('AgendamentoPagamentoService', () => {
 
     const [inicio, fim] = consorcios.prepararPagamentos.mock.calls[0];
     expect([inicio.toISOString(), fim.toISOString()]).toEqual(['2026-12-11T00:00:00.000Z', '2026-12-14T23:59:59.999Z']);
-    expect(status(consultas)).toEqual([[100, 'preparado', null]]);
+    expect(status(consultas)).toEqual([[100, 'preparado', 'Nenhum pagamento para gerar arquivo.']]);
   });
 
   it('escolhe o serviço de cada tipo e a gratuidade dos modais', async () => {
@@ -93,7 +93,7 @@ describe('AgendamentoPagamentoService', () => {
 
     expect(status(consultas)).toEqual([
       [10, 'erro', 'procedure falhou'],
-      [11, 'preparado', null],
+      [11, 'preparado', 'Nenhum pagamento para gerar arquivo.'],
     ]);
     expect(guardadores.prepararPagamentos).toHaveBeenCalled();
   });

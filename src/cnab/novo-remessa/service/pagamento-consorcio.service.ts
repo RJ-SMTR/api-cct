@@ -98,6 +98,11 @@ export class PagamentoConsorcioService {
    * não envia nada para o banco). Só retorna dado se "Preparar Pagamentos" já tiver
    * rodado hoje (é o que cria o HeaderArquivo com status "remessaGerado").
    */
+  /** Preparados de hoje, para a tela mostrar o que já está pronto (ex.: preparado pelo agendador). */
+  async listarPreparadosAtual() {
+    return this.pagamentoConsorcioRepository.listarPreparados(getInicioDoDiaBrasilia(), CONSORCIOS);
+  }
+
   async gerarRemessa(): Promise<ICnabInfo[]> {
     return this.remessaService.gerarCnabText(HeaderName.CONSORCIO, false, false, CONSORCIOS);
   }

@@ -106,7 +106,7 @@ export class PagamentoModalService {
     return { preparando: this.preparando, erro: this.erroPreparacao };
   }
 
-  async listarPreparadosAtual(page?: number, pageSize?: number, busca?: string): Promise<IPagamentoConsorcioPreparado[] | IPagamentoConsorcioPreparadoPaginado> {
+  async listarPreparadosAtual(page?: number, pageSize?: number, busca?: string, gratuidade = this.ultimoGratuidade): Promise<IPagamentoConsorcioPreparado[] | IPagamentoConsorcioPreparadoPaginado> {
     const dataPagamento = getInicioDoDiaBrasilia();
     return this.pagamentoConsorcioRepository.listarPreparados(dataPagamento, MODAIS, {
       dataInicio: this.ultimoDataInicio ?? undefined,
@@ -114,7 +114,7 @@ export class PagamentoModalService {
       busca,
       page,
       pageSize,
-      gratuidade: this.ultimoGratuidade,
+      gratuidade,
     });
   }
 
@@ -143,9 +143,9 @@ export class PagamentoModalService {
    * não envia nada para o banco). Só retorna dado se "Preparar Pagamentos" já tiver
    * rodado hoje (é o que cria o HeaderArquivo com status "remessaGerado").
    */
-  async gerarRemessa(): Promise<ICnabInfo[]> {
-    const headerName = this.ultimoGratuidade ? HeaderName.GRATUIDADE : HeaderName.MODAL;
-    return this.remessaService.gerarCnabText(headerName, false, false, MODAIS, this.ultimoGratuidade);
+  async gerarRemessa(gratuidade = this.ultimoGratuidade): Promise<ICnabInfo[]> {
+    const headerName = gratuidade ? HeaderName.GRATUIDADE : HeaderName.MODAL;
+    return this.remessaService.gerarCnabText(headerName, false, false, MODAIS, gratuidade);
   }
 
   /** Reabre a remessa rejeitada pelo banco com um NSA novo, para ser gerada e enviada de novo. */
@@ -159,7 +159,7 @@ export class PagamentoModalService {
    * confia em conteúdo vindo do front) e exige confirmação de senha do usuário logado,
    * já que essa etapa é externa e não pode ser desfeita depois de enviada.
    */
-  async enviarParaBanco(senha: string, requestUserId: number): Promise<{ enviados: number; arquivos: string[] }> {
+  async enviarParaBanco(senha: string, requestUserId: number, gratuidade = this.ultimoGratuidade): Promise<{ enviados: number; arquivos: string[] }> {
     const requestUser = await this.usersService.findOne({ id: requestUserId });
     if (!requestUser) {
       throw new HttpException({ error: 'Usuário não encontrado.' }, HttpStatus.UNAUTHORIZED);
@@ -170,13 +170,13 @@ export class PagamentoModalService {
       throw new HttpException({ error: 'Senha incorreta.' }, HttpStatus.UNPROCESSABLE_ENTITY);
     }
 
-    const headerName = this.ultimoGratuidade ? HeaderName.GRATUIDADE : HeaderName.MODAL;
-    const listCnab = await this.remessaService.gerarCnabText(headerName, false, false, MODAIS, this.ultimoGratuidade);
+    const headerName = gratuidade ? HeaderName.GRATUIDADE : HeaderName.MODAL;
+    const listCnab = await this.remessaService.gerarCnabText(headerName, false, false, MODAIS, gratuidade);
     if (listCnab.length === 0) {
       throw new HttpException({ error: 'Nenhuma remessa gerada para enviar.' }, HttpStatus.BAD_REQUEST);
     }
 
-    this.logger.log(`Enviando ${listCnab.length} arquivo(s) de remessa para o SFTP do banco (modais${this.ultimoGratuidade ? ' - gratuidade' : ''})`);
+    this.logger.log(`Enviando ${listCnab.length} arquivo(s) de remessa para o SFTP do banco (modais${gratuidade ? ' - gratuidade' : ''})`);
     await this.remessaService.enviarRemessa(listCnab, headerName);
 
     return { enviados: listCnab.length, arquivos: listCnab.map((c) => c.name) };

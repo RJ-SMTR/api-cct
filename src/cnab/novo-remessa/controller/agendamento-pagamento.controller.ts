@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Roles } from 'src/roles/roles.decorator';
@@ -27,6 +27,11 @@ export class AgendamentoPagamentoController {
   @HttpCode(HttpStatus.OK)
   criar(@Body() dto: AgendamentoPagamentoDto, @Req() req: any) {
     return this.service.criar(dto, Number(req.user.id));
+  }
+
+  @Put('agendamentos/:id')
+  atualizar(@Param('id', ParseIntPipe) id: number, @Body() dto: AgendamentoPagamentoDto) {
+    return this.service.atualizar(id, dto);
   }
 
   @Patch('agendamentos/:id')
