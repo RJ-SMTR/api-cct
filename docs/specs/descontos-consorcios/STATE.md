@@ -8,5 +8,5 @@
 
 ## Handoff
 
-- Fase: Specify concluído e aprovado em 2026-12-17. Próximo: Design.
+- Fase: Design escrito (abordagem "plano de desconto", bloqueio por OPA), aguardando aprovação. Próximo: Tasks.
 - Branches: `feat/descontos-consorcios-api-v2` (worktree `api-cct/.claude/worktrees/descontos-v2`) e `feat/descontos-consorcios-v2` (worktree `app-cct/.claude/worktrees/descontos-v2`), ambas a partir de `origin/main`, sem push.
