@@ -28,7 +28,7 @@ As tarefas T22 a T26 fazem commit no front. A marcação delas neste arquivo vai
 | API utilitário puro (`*.utils.ts`) | unit | Todos os ramos; 1:1 com os ACs da spec; todas as bordas listadas | `src/**/<arquivo>.spec.ts` ao lado | `npx jest <spec>` |
 | API service | unit | ACs da camada com repositório mockado; caminhos de erro (400, 409, falha de leitura) | `src/**/<arquivo>.spec.ts` | `npx jest <spec>` |
 | API controller | unit (Nest testing + supertest, `RolesGuard` real) | Todas as rotas: sucesso, 400, 403, 409 | `src/**/<arquivo>.controller.spec.ts` | `npx jest <spec>` |
-| API repository e preparo com banco | integration (Postgres descartável via `DESCONTOS_DB_URL`; sem ela a suíte é pulada) | Consultas principais, gravação e transação; cenários de preparo ponta a ponta | `src/**/<arquivo>.integration.spec.ts` | `DESCONTOS_DB_URL=<url> npx jest <spec>` |
+| API repository e preparo com banco | integration (padrão `RUN_RETORNO_DB_TESTS` de `remessa-guardador-indevido.integration.spec.ts`: módulo Nest real, `.env` do worktree, só localhost:5432, ids altos próprios, SFTP e BigQuery mockados; sem a variável a suíte é pulada). O dashboard segue o padrão de tabelas temporárias de `proximo-pagamento.repository.integration.spec.ts` | Consultas principais, gravação e transação; cenários de preparo ponta a ponta | `src/**/<arquivo>.integration.spec.ts` | `RUN_RETORNO_DB_TESTS=1 npx jest <spec> --runInBand` |
 | Migration | none | Build gate; exercitada pelas suítes de integração, que rodam as migrations no `beforeAll` | - | build gate |
 | Cron (`cron-jobs.service.ts`) | none | Proibido pela política (`CLAUDE.md`); conferência por leitura registrada no commit | - | build gate |
 | Front utilitário puro (`*Utils.js`) | unit | Todas as regras e ramos; 1:1 com os ACs de tela | `src/**/<arquivo>.test.js` ao lado | `CI=true npx react-app-rewired test --env=node --watchAll=false <arquivo>` |
@@ -37,12 +37,12 @@ As tarefas T22 a T26 fazem commit no front. A marcação delas neste arquivo vai
 
 ## Gate Check Commands
 
-> Generated from codebase - confirm before Execute.
+> Generated from codebase - confirm before Execute. Regras para todo gate: rodar com Node 18.16.0 (`.nvmrc`); **se a tarefa criou uma spec nova que passa, rodar `npm run validate:update-baseline` e incluir `scripts/validate/baseline.json` no commit da tarefa**; suítes de integração rodam sempre localmente com banco, porque o `validate` as pula.
 
 | Gate Level | When to Use | Command |
 | --- | --- | --- |
 | Quick | Tarefas só com unit | API: `npx jest <spec da tarefa> && npx tsc --noEmit -p tsconfig.build.json && npx eslint <arquivos alterados>`. Front: `CI=true npx react-app-rewired test --env=node --watchAll=false <teste> && npx eslint <arquivos alterados>` |
-| Full | Tarefas com integration | Quick + `DESCONTOS_DB_URL=postgres://postgres:<senha>@localhost:5432/descontos_test npx jest <spec de integração>` (banco `descontos_test` criado à parte no container local; nunca o banco do dump) |
+| Full | Tarefas com integration | Quick + `RUN_RETORNO_DB_TESTS=1 npx jest <spec de integração> --runInBand` contra o banco `api_teste_descontos` (T0; nunca o banco `api`, que é o dump de produção). Dashboard: `PROXIMO_PAGAMENTO_TEST_PORT=5432 PROXIMO_PAGAMENTO_TEST_PASSWORD=<senha do .env> npx jest proximo-pagamento.repository.integration --runInBand` |
 | Build | Fim de cada fase, migration, cron, tela e docs | API: `npm run validate`, e `npm run validate:update-baseline` depois de uma spec nova que passa. Front: `CI=true npx react-app-rewired test --env=node --watchAll=false && npx eslint src/app/main/pages/pagamentos src/app/main/pages/dashboardPagamentos` |
 
 ---
@@ -54,7 +54,7 @@ Phases are ordered and run sequentially - each phase completes before the next b
 ### Phase 1: Dados e cálculo (API)
 
 ```
-T1 → T5
+T0 → T1 → T5
 T2 → T3 → T4
 ```
 
@@ -104,11 +104,42 @@ T27
 
 ## Task Breakdown
 
+### T0: Ambiente de teste local
+
+**What**: Preparar o ambiente local, que fica fora do git:
+- criar no container `api-cct-postgres` o banco descartável `api_teste_descontos`, com o esquema do banco `api` (`pg_dump --schema-only api | psql api_teste_descontos`; sem dados);
+- aplicar as migrations pendentes da branch;
+- copiar o `.env` do checkout principal para o worktree, com `DATABASE_NAME=api_teste_descontos`;
+- conferir que uma suíte existente com `RUN_RETORNO_DB_TESTS` passa nesse banco.
+
+Nada disso é commitado; o `.env` é ignorado pelo git.
+**Where**: `.env` (worktree, fora do git)
+**Depends on**: None
+**Reuses**: `remessa-guardador-indevido.integration.spec.ts`
+**Requirement**: DESC-13
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [ ] `RUN_RETORNO_DB_TESTS=1 npx jest remessa-guardador-indevido.integration --runInBand` passa contra `api_teste_descontos`
+- [ ] O banco `api` não foi alterado
+
+**Tests**: none
+**Gate**: build
+
+**Commit**: nenhum (só ambiente). A marcação vai no commit de T1.
+
+---
+
 ### T1: Migration das tabelas de desconto
 
 **What**: Criar `desconto_consorcio`, `desconto_consorcio_versao` e `desconto_consorcio_aplicado` (com FK `ON DELETE CASCADE` para `detalhe_a` e índices), conforme o design, com `down` que as remove.
 **Where**: `src/database/migrations/3-cnab-refactor/1792700000000-CreateDescontoConsorcio.ts`
-**Depends on**: None
+**Depends on**: T0
 **Reuses**: `1792500000000-CreateAgendamentoPagamento.ts` (SQL cru, snake_case)
 **Requirement**: DESC-03, DESC-21, DESC-37
 
@@ -119,7 +150,7 @@ T27
 
 **Done when**:
 
-- [ ] `up` e `down` rodam no banco `descontos_test` sem erro
+- [ ] `up` e `down` rodam no banco `api_teste_descontos` sem erro
 - [ ] Gate check passes: `npx tsc --noEmit -p tsconfig.build.json` e `npm run validate`
 
 **Tests**: none
@@ -232,7 +263,7 @@ T27
 
 **Done when**:
 
-- [ ] Suíte `desconto-consorcio.repository.integration.spec.ts` (pulada sem `DESCONTOS_DB_URL`) cobre:
+- [ ] Suíte `desconto-consorcio.repository.integration.spec.ts` (pulada sem `RUN_RETORNO_DB_TESTS`) cobre:
   - versões em ordem decrescente;
   - `jaRetirado` só com DetalheA existente (apagar o DetalheA zera, por cascade);
   - ciclo enviado só com `remessaEnviado`, e não com `remessaGerado`;
@@ -256,7 +287,7 @@ T27
 - a lista traz a situação.
 
 **Where**: `src/cnab/novo-remessa/service/desconto-consorcio.service.ts`
-**Depends on**: None
+**Depends on**: T3, T5
 **Reuses**: T3, T5 (mockado)
 **Requirement**: DESC-03, DESC-04, DESC-05, DESC-06, DESC-07, DESC-08, DESC-09, DESC-10, DESC-11, DESC-40
 
@@ -341,7 +372,7 @@ T27
 - propaga erro de leitura sem plano parcial.
 
 **Where**: `src/cnab/novo-remessa/service/desconto-consorcio.service.ts` (modify)
-**Depends on**: None
+**Depends on**: T4, T5, T7
 **Reuses**: T4, T5
 **Requirement**: DESC-14, DESC-17, DESC-23, DESC-24
 
@@ -540,7 +571,7 @@ T27
 - retorno repetido não soma de novo.
 
 **Where**: `src/cnab/novo-remessa/service/retorno.service.spec.ts` (modify)
-**Depends on**: None
+**Depends on**: T10
 **Reuses**: specs atuais de `aplicarAcrescimoIntersul`
 **Requirement**: DESC-29, DESC-30
 
@@ -592,7 +623,7 @@ T27
 
 **What**: `findPagamentos` soma `desconto_consorcio_aplicado.valor` com efeito `debito_a_parte` por `detalhe_a`. `paraConciliacao` mapeia o valor.
 **Where**: `src/cnab/repository/extrato/extrato-conciliacao.repository.ts` (modify)
-**Depends on**: T17
+**Depends on**: T17, T5
 **Reuses**: SELECT atual (`:80-123`)
 **Requirement**: DESC-47
 
@@ -622,7 +653,7 @@ T27
 - modais sem desconto.
 
 **Where**: `src/cnab/novo-remessa/service/proximo-pagamento.utils.ts` (modify)
-**Depends on**: None
+**Depends on**: T4, T5
 **Reuses**: `planejarDescontos` (T4)
 **Requirement**: DESC-31, DESC-32, DESC-33, DESC-34, DESC-36
 
@@ -703,7 +734,7 @@ T27
 - rótulo da situação.
 
 **Where**: `src/app/main/pages/pagamentos/descontosUtils.js` (app-cct)
-**Depends on**: None
+**Depends on**: T8
 **Reuses**: `agendamentoUtils.js`
 **Requirement**: DESC-11, DESC-12
 
@@ -781,15 +812,16 @@ T27
 
 ### T25: Preparados de consórcios com desconto
 
-**What**: `PagamentoRemessaPage.js`:
-- colunas bruto, desconto e líquido;
-- descritivos em tooltip;
-- sem a edição do Valor BI quando há desconto ("Pagamento com desconto");
-- aviso com os bloqueados da resposta `{ preparados, bloqueados }`.
+**What**: Utilitário `preparadosUtils.js` com as regras da tela:
+- normaliza a resposta do preparo, aceitando a lista antiga e `{ preparados, bloqueados }`;
+- monta bruto, desconto, líquido e o tooltip dos descritivos;
+- regra `podeEditarValorBi(linha)`: falso quando há desconto, com o motivo "Pagamento com desconto";
+- texto do aviso de bloqueados.
 
-**Where**: `src/app/main/pages/pagamentos/PagamentoRemessaPage.js` (app-cct, modify)
-**Depends on**: None
-**Reuses**: colunas atuais `:660-710`
+`PagamentoRemessaPage.js` passa a usar o utilitário: colunas novas, edição escondida e aviso. Modais e guardadores, que usam a mesma página, não mudam.
+**Where**: `src/app/main/pages/pagamentos/preparadosUtils.js` (app-cct)
+**Depends on**: T11, T13
+**Reuses**: colunas atuais de `PagamentoRemessaPage.js:660-710`
 **Requirement**: DESC-20, DESC-42, DESC-43
 
 **Tools**:
@@ -799,12 +831,12 @@ T27
 
 **Done when**:
 
-- [ ] Aceita a resposta antiga (lista) e a nova (objeto) durante a transição
-- [ ] Modais e guardadores, que usam a mesma página, não mudam
-- [ ] Gate check passes (build, front)
+- [ ] `preparadosUtils.test.js`: os dois formatos de resposta; linha sem campos de desconto (modais) continua editável; com desconto não edita; texto dos bloqueados
+- [ ] Gate check passes (quick e build, front)
+- [ ] Test count: ≥ 6 tests pass
 
-**Tests**: none
-**Gate**: build
+**Tests**: unit
+**Gate**: quick
 
 **Commit**: `feat(pagamentos): show applied discounts`
 
@@ -814,7 +846,7 @@ T27
 
 **What**: `proximoPagamentoUtils.js` passa a ter retido, débito à parte, líquido, necessário e "Fora da remessa". `ProximoPagamento.js` exibe sem editar. `DialogDescontoGrupo.js` é removido.
 **Where**: `src/app/main/pages/dashboardPagamentos/proximoPagamentoUtils.js` (app-cct, modify)
-**Depends on**: None
+**Depends on**: T19, T21
 **Reuses**: `proximoPagamentoUtils.test.js`
 **Requirement**: DESC-31, DESC-32, DESC-34, DESC-35
 
@@ -840,7 +872,7 @@ T27
 
 **What**: `docs/adr/0025-descontos-por-consorcio.md` (tabelas, efeito, valor efetivado, bloqueio por OPA e o risco de `renovarNsaRemessa`), mais `CONTEXT.md` (termos Desconto, Retido, Débito à parte, ciclo enviado) e `docs/fluxo-pagamento.md` (passo do desconto no preparo).
 **Where**: `docs/adr/0025-descontos-por-consorcio.md`
-**Depends on**: None
+**Depends on**: T26
 **Reuses**: formato do ADR 0024
 **Requirement**: DESC-29, DESC-19
 
@@ -866,7 +898,7 @@ T27
 Phase 1 → Phase 2 → Phase 3 → Phase 4 → Phase 5 → Phase 6 → Phase 7
 
 Phase 1:
-  T1 → T5
+  T0 → T1 → T5
   T2 → T3 → T4
 Phase 2:
   T6 → T7 → T8
@@ -886,6 +918,23 @@ Phase 6:
   T26
 Phase 7:
   T27
+
+Dependências entre fases:
+  T3 → T6
+  T5 → T6
+  T4 → T9
+  T5 → T9
+  T7 → T9
+  T10 → T16
+  T5 → T18
+  T4 → T19
+  T5 → T19
+  T8 → T22
+  T11 → T25
+  T13 → T25
+  T19 → T26
+  T21 → T26
+  T26 → T27
 ```
 
 Execution is strictly sequential, in task-number order.
@@ -896,6 +945,7 @@ Execution is strictly sequential, in task-number order.
 
 | Task | Scope | Status |
 | --- | --- | --- |
+| T0 | ambiente local, fora do git | ✅ |
 | T1 | 1 migration | ✅ |
 | T2 | 2 funções puras coesas, 1 arquivo | ⚠️ OK (coeso) |
 | T3 | 1 função | ✅ |
@@ -920,7 +970,7 @@ Execution is strictly sequential, in task-number order.
 | T22 | 1 utilitário | ✅ |
 | T23 | 1 entrada de tela (catálogo, menu, rota) | ⚠️ OK (a mesma tela em 3 registros) |
 | T24 | 1 componente | ✅ |
-| T25 | 1 componente | ✅ |
+| T25 | 1 utilitário + a tela que o usa | ⚠️ OK (coeso) |
 | T26 | 1 utilitário + a tela que o usa | ⚠️ OK (coeso) |
 | T27 | 1 ADR + 2 docs | ⚠️ OK (docs) |
 
@@ -928,40 +978,42 @@ Execution is strictly sequential, in task-number order.
 
 | Task | Depends On (task body) | Diagram Shows | Status |
 | --- | --- | --- | --- |
-| T1 | None | início | ✅ |
+| T0 | None | início | ✅ |
+| T1 | T0 | T0 → T1 | ✅ |
 | T2 | None | início | ✅ |
 | T3 | T2 | T2 → T3 | ✅ |
 | T4 | T3 | T3 → T4 | ✅ |
 | T5 | T1 | T1 → T5 | ✅ |
-| T6 | None | início | ✅ |
+| T6 | T3, T5 (fase 1) | início da fase 2 | ✅ |
 | T7 | T6 | T6 → T7 | ✅ |
 | T8 | T7 | T7 → T8 | ✅ |
-| T9 | None | início | ✅ |
+| T9 | T4, T5, T7 (fases 1 e 2) | início da fase 3 | ✅ |
 | T10 | T9 | T9 → T10 | ✅ |
 | T11 | T10 | T10 → T11 | ✅ |
 | T12 | T11 | T11 → T12 | ✅ |
 | T13 | T10 | T10 → T13 | ✅ |
 | T14 | T11 | T11 → T14 | ✅ |
 | T15 | T10 | T10 → T15 | ✅ |
-| T16 | None | início | ✅ |
+| T16 | T10 (fase 3) | início da fase 4 | ✅ |
 | T17 | None | início | ✅ |
-| T18 | T17 | T17 → T18 | ✅ |
-| T19 | None | início | ✅ |
+| T18 | T17, T5 (fase 1) | T17 → T18 | ✅ |
+| T19 | T4, T5 (fase 1) | início da fase 5 | ✅ |
 | T20 | T19 | T19 → T20 | ✅ |
 | T21 | T20 | T20 → T21 | ✅ |
-| T22 | None | início | ✅ |
+| T22 | T8 (fase 2) | início da fase 6 | ✅ |
 | T23 | T22 | T22 → T23 | ✅ |
 | T24 | T23 | T23 → T24 | ✅ |
-| T25 | None | início | ✅ |
-| T26 | None | início | ✅ |
-| T27 | None | início | ✅ |
+| T25 | T11, T13 (fase 3) | sem seta na fase 6 | ✅ |
+| T26 | T19, T21 (fase 5) | sem seta na fase 6 | ✅ |
+| T27 | T26 (fase 6) | início da fase 7 | ✅ |
 
-Dependências entre fases (por exemplo, T6 usa T3 e T5) são garantidas pela ordem das fases.
+Dependências de fases anteriores estão declaradas no `Depends on`; o worker de um lote recebe só o lote, então elas precisam estar explícitas.
 
 ## Test Co-location Validation
 
 | Task | Code Layer Created/Modified | Matrix Requires | Task Says | Status |
 | --- | --- | --- | --- | --- |
+| T0 | Ambiente (fora do git) | none | none | ✅ |
 | T1 | Migration | none | none | ✅ |
 | T2-T4 | API utilitário puro | unit | unit | ✅ |
 | T5 | API repository | integration | integration | ✅ |
@@ -976,7 +1028,7 @@ Dependências entre fases (por exemplo, T6 usa T3 e T5) são garantidas pela ord
 | T19 | API utilitário puro | unit | unit | ✅ |
 | T20 | API repository | integration | integration | ✅ |
 | T21 | API controller | unit | unit | ✅ |
-| T22, T26 | Front utilitário puro | unit | unit | ✅ |
+| T22, T25, T26 | Front utilitário puro | unit | unit | ✅ |
 | T23 | Front catálogo de telas (lógica de permissão) | unit | unit | ✅ |
-| T24, T25 | Front tela | none | none | ✅ |
+| T24 | Front tela | none | none | ✅ |
 | T27 | Docs | none | none | ✅ |
