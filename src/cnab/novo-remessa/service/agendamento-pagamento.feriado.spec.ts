@@ -71,6 +71,43 @@ describe('Cadastro de feriados', () => {
   });
 });
 
+describe('Feriado vale para todos os pagamentos', () => {
+  const consorcios = { id: 2, tipo: 'consorcios', hora: '11:00', recorrente: true, dias_semana: [2, 5], data_unica: null };
+
+  async function rodar(dia: string, feriados: string[], agendamento: any = consorcios) {
+    const reservas: any[][] = [];
+    const query = jest.fn((sql: string, params?: any[]) => {
+      if (sql.includes('FROM public.agendamento_pagamento WHERE ativo')) return Promise.resolve([agendamento]);
+      if (sql.includes('FROM public.feriado')) return Promise.resolve(feriados.map((data) => ({ data })));
+      if (sql.includes('ON CONFLICT')) reservas.push(params as any[]);
+      return Promise.resolve([]);
+    });
+    await new AgendamentoPagamentoService({ query } as any, {} as any, {} as any, {} as any).executarDevidos(as11(dia));
+    return reservas.map((r) => [r[2], r[3], r[4]]);
+  }
+
+  it('FER-01 no feriado o agendamento de terça e sexta não roda', async () => {
+    expect(await rodar('2026-12-25', ['2026-12-25'])).toEqual([]);
+  });
+
+  it('FER-02 roda no dia útil seguinte com o período do dia marcado', async () => {
+    // Sexta 25/12 feriado: a segunda 28 paga de terça 22 a quinta 24.
+    expect(await rodar('2026-12-28', ['2026-12-25'])).toEqual([['2026-12-28', '2026-12-22', '2026-12-24']]);
+    // Terça 29/12 feriado: a quarta 30 paga de sexta 25 a segunda 28.
+    expect(await rodar('2026-12-30', ['2026-12-29'])).toEqual([['2026-12-30', '2026-12-25', '2026-12-28']]);
+  });
+
+  it('FER-02 vale também para agendamento de data única', async () => {
+    const unico = { ...consorcios, recorrente: false, dias_semana: null, data_unica: '2026-12-25' };
+    expect(await rodar('2026-12-28', ['2026-12-25'], unico)).toEqual([['2026-12-28', '2026-12-22', '2026-12-24']]);
+  });
+
+  it('FER-03 sem feriado nada muda: segunda não roda o de terça e sexta', async () => {
+    expect(await rodar('2026-12-28', [])).toEqual([]);
+    expect(await rodar('2026-12-18', [])).toEqual([['2026-12-18', '2026-12-15', '2026-12-17']]);
+  });
+});
+
 describe('Metrô e feriados', () => {
   it('METRO-05 de terça a sexta, sem feriado na véspera, cobre só o próprio dia', async () => {
     const m = montar();

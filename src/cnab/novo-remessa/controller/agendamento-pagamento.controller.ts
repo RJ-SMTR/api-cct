@@ -5,7 +5,7 @@ import { Roles } from 'src/roles/roles.decorator';
 import { RoleEnum } from 'src/roles/roles.enum';
 import { RolesGuard } from 'src/roles/roles.guard';
 import { Telas } from 'src/roles/telas.decorator';
-import { AgendamentoPagamentoDto, AtivarAgendamentoDto, FeriadoDto } from '../dto/agendamento-pagamento.dto';
+import { AgendamentoPagamentoDto, AtivarAgendamentoDto } from '../dto/agendamento-pagamento.dto';
 import { AgendamentoPagamentoService } from '../service/agendamento-pagamento.service';
 
 /** Pagamentos > Configurações: por padrão só o Admin Master TI (a tela pode ser liberada em Permissão de Usuários). */
@@ -43,23 +43,6 @@ export class AgendamentoPagamentoController {
   @Delete('agendamentos/:id')
   excluir(@Param('id', ParseIntPipe) id: number) {
     return this.service.excluir(id);
-  }
-
-  /** Feriados em que o agendamento do Metrô não roda. */
-  @Get('feriados')
-  listarFeriados() {
-    return this.service.listarFeriados();
-  }
-
-  @Post('feriados')
-  @HttpCode(HttpStatus.OK)
-  incluirFeriado(@Body() dto: FeriadoDto, @Req() req: any) {
-    return this.service.incluirFeriado(dto.data, dto.descricao, Number(req.user.id));
-  }
-
-  @Delete('feriados/:data')
-  excluirFeriado(@Param('data') data: string) {
-    return this.service.excluirFeriado(data);
   }
 
   /** Últimos preparos feitos pelo agendador. */

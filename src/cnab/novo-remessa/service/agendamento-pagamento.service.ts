@@ -15,6 +15,7 @@ import {
   DATA_VALIDA,
   DIAS_METRO,
   DIAS_PERMITIDOS,
+  diasAtendidos,
   periodoDoMetro,
   diaDaSemana,
   estaNaHora,
@@ -60,6 +61,13 @@ const HORAS_PARA_CONSIDERAR_INTERROMPIDA = 3;
 const LIMITE_EXECUCOES = 50;
 
 const erro = (mensagem: string, status = HttpStatus.UNPROCESSABLE_ENTITY) => new HttpException({ error: mensagem }, status);
+
+/** Período que cobre o dos dias marcados (normalmente um só). Sem período definido em nenhum, `null`. */
+function periodoDosDias(dias: string[]): { dataInicio: string; dataFim: string } | null {
+  const periodos = dias.map(periodoDoPagamento).filter((p): p is { dataInicio: string; dataFim: string } => p !== null);
+  if (periodos.length === 0) return null;
+  return { dataInicio: periodos[0].dataInicio, dataFim: periodos[periodos.length - 1].dataFim };
+}
 
 /**
  * Roda, no horário agendado, o preparo dos pagamentos (agrupar e preparar a remessa), com o período da terça ou
@@ -243,10 +251,13 @@ export class AgendamentoPagamentoService {
     );
 
     let reservadas = 0;
-    for (const agendamento of candidatos.filter((c) => estaNaHora(c, agora))) {
-      const periodo = agendamento.tipo === 'metro' ? periodoDoMetro(agora.data, await this.feriados()) : periodoDoPagamento(agora.data);
-      // Feriado: o Metrô não roda; o próximo dia útil cobre o período.
-      if (!periodo && agendamento.tipo === 'metro') continue;
+    const feriados = await this.feriados();
+    // Em feriado nada roda; o dia útil seguinte atende o que estava marcado para ele, com o período daquele dia.
+    const dias = diasAtendidos(agora.data, feriados);
+    for (const agendamento of candidatos) {
+      const marcados = dias.filter((data) => estaNaHora(agendamento, { data, hora: agora.hora, diaDaSemana: diaDaSemana(data) }));
+      if (marcados.length === 0) continue;
+      const periodo = agendamento.tipo === 'metro' ? periodoDoMetro(agora.data, feriados) : periodoDosDias(marcados);
       // A restrição única (agendamento, dia) garante uma execução por dia, mesmo com mais de uma instância.
       const reserva = await this.dataSource.query(
         `INSERT INTO public.execucao_agendamento_pagamento (agendamento_id, tipo, data_execucao, data_pagamento, periodo_inicio, periodo_fim, status, mensagem)

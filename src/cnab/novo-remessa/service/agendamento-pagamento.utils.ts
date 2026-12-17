@@ -64,6 +64,18 @@ export function periodoDoMetro(dataExecucao: string, feriados: ReadonlySet<strin
   return { dataInicio: inicio, dataFim: dataExecucao };
 }
 
+/**
+ * Dias que a execução de hoje atende: hoje e os feriados/fins de semana desde o último dia útil. Vazio quando hoje
+ * não é dia útil. É o que faz um agendamento marcado num feriado rodar no dia útil seguinte.
+ */
+export function diasAtendidos(hoje: string, feriados: ReadonlySet<string>): string[] {
+  const periodo = periodoDoMetro(hoje, feriados);
+  if (!periodo) return [];
+  const dias: string[] = [];
+  for (let ms = deIso(periodo.dataInicio); ms <= deIso(hoje); ms += DIA_MS) dias.push(paraIso(ms));
+  return dias;
+}
+
 export interface AgendamentoParaExecutar {
   hora: string;
   recorrente: boolean;
