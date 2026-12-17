@@ -20,10 +20,11 @@ import { BigqueryOrdemPagamentoGuardadorDTO } from 'src/bigquery/dtos/bigquery-o
 import { OrdemPagamentoGuardadorListFilters, OrdemPagamentoGuardadorRepository } from '../repository/ordem-pagamento-guardador.repository';
 import { OrdemPagamentoGuardador } from '../entity/ordem-pagamento-guardador.entity';
 
-/** Mesma lista sincronizada pelo cron (CronJobsService.CONSORCIOS + MODAIS). */
+/** O que é sincronizado do BigQuery (cron e manual). Metrô é só sincronizado: não entra em agrupamento nem em remessa. */
 export const CONSORCIOS_E_MODAIS_SINCRONIZADOS = [
   'VLT', 'Intersul', 'Transcarioca', 'Internorte', 'MobiRio', 'Santa Cruz', 'MOBI-Rio BUM', 'TUSE', 'GTU',
   'STPC', 'STPL', 'TEC',
+  'Metrô',
 ];
 
 /** Limite de dias do sincronismo manual, para uma chamada não varrer o BigQuery inteiro. */

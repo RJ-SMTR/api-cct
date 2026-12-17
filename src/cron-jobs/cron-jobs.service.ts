@@ -18,7 +18,7 @@ import {
   subDays,
 } from 'date-fns';
 import { CnabService } from 'src/cnab/cnab.service';
-import { OrdemPagamentoService } from 'src/cnab/novo-remessa/service/ordem-pagamento.service';
+import { CONSORCIOS_E_MODAIS_SINCRONIZADOS, OrdemPagamentoService } from 'src/cnab/novo-remessa/service/ordem-pagamento.service';
 import { InviteStatus } from 'src/mail-history-statuses/entities/mail-history-status.entity';
 import { InviteStatusEnum } from 'src/mail-history-statuses/mail-history-status.enum';
 import { MailHistory } from 'src/mail-history/entities/mail-history.entity';
@@ -1013,8 +1013,7 @@ export class CronJobsService {
       );
 
       if (tipo === 'MODAL') {
-        const consorciosEModais = [...CronJobsService.CONSORCIOS, ...CronJobsService.MODAIS];
-        await this.ordemPagamentoService.sincronizarOrdensPagamento(dataInicio, dataFim, consorciosEModais);
+        await this.ordemPagamentoService.sincronizarOrdensPagamento(dataInicio, dataFim, CONSORCIOS_E_MODAIS_SINCRONIZADOS);
       } else {
         await this.ordemPagamentoService.sincronizarOrdensPagamentoGuardador(dataInicio, dataFim);
       }
