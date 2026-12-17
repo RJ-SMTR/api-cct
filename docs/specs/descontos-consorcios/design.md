@@ -2,7 +2,7 @@
 
 **Spec**: `docs/specs/descontos-consorcios/spec.md`
 **Contexto**: `docs/specs/descontos-consorcios/context.md`
-**Status**: Draft
+**Status**: Approved (2026-12-17)
 
 ---
 
