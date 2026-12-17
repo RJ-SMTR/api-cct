@@ -202,6 +202,17 @@ describe('DescontoConsorcioService', () => {
         [6, 5, 'encerrado', null],
       ]);
     });
+
+    it('keeps as scheduled a future discount that already has its ending, until no cycle is left', async () => {
+      const inicio = versao({ cicloInicio: '2026-12-18' });
+      repository.ultimasVersoes.mockResolvedValue([versao({ id: 2, cicloInicio: '2026-12-22', encerrado: true })]);
+      repository.versoes.mockResolvedValue([versao({ id: 2, cicloInicio: '2026-12-22', encerrado: true }), inicio]);
+      expect((await service.listar())[0].situacao).toBe('programado');
+
+      repository.ultimasVersoes.mockResolvedValue([versao({ id: 2, cicloInicio: '2026-12-18', encerrado: true })]);
+      repository.versoes.mockResolvedValue([versao({ id: 2, cicloInicio: '2026-12-18', encerrado: true }), inicio]);
+      expect((await service.listar())[0].situacao).toBe('encerrado');
+    });
   });
 
   describe('historico', () => {

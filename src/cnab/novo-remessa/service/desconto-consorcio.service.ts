@@ -41,11 +41,20 @@ export class DescontoConsorcioService {
   async listar(): Promise<DescontoListado[]> {
     const cicloAtual = cicloDoDia(hojeEmBrasilia()).dataInicio;
     const [ultimas, vigentes] = await Promise.all([this.repository.ultimasVersoes(), this.repository.vigentes(cicloAtual)]);
-    return ultimas.map((ultima) => {
+    const lista: DescontoListado[] = [];
+    for (const ultima of ultimas) {
       const vigente = vigentes.find((v) => v.descontoId === ultima.descontoId);
-      const programado = !ultima.encerrado && ultima.cicloInicio > cicloAtual;
-      return { ...resposta(ultima), situacao: vigente ? 'vigente' : programado ? 'programado' : 'encerrado', vigente: vigente ? resposta(vigente) : null };
-    });
+      const situacao = vigente ? 'vigente' : (await this.temCicloFuturo(ultima, cicloAtual)) ? 'programado' : 'encerrado';
+      lista.push({ ...resposta(ultima), situacao, vigente: vigente ? resposta(vigente) : null });
+    }
+    return lista;
+  }
+
+  /** An ending scheduled for later does not cancel the future cycles before it. */
+  private async temCicloFuturo(ultima: VersaoDesconto, cicloAtual: string) {
+    if (ultima.cicloInicio <= cicloAtual) return false;
+    if (!ultima.encerrado) return true;
+    return (await this.repository.versoes(ultima.descontoId)).some((v) => !v.encerrado && v.cicloInicio > cicloAtual && v.cicloInicio < ultima.cicloInicio);
   }
 
   async historico(descontoId: number): Promise<DescontoResposta[]> {
