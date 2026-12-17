@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Min } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, MaxLength, Min } from 'class-validator';
 import { DATA_VALIDA, HORA_VALIDA, TIPOS_AGENDAMENTO, TipoAgendamento } from '../service/agendamento-pagamento.utils';
 
 export class AgendamentoPagamentoDto {
@@ -42,6 +42,18 @@ export class AgendamentoPagamentoDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0.01)
   valorDescontoIndevido?: number;
+}
+
+export class FeriadoDto {
+  @ApiProperty({ example: '2026-12-25' })
+  @Matches(DATA_VALIDA)
+  data: string;
+
+  @ApiProperty({ required: false, example: 'Natal' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  descricao?: string;
 }
 
 export class AtivarAgendamentoDto {

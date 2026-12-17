@@ -12,6 +12,7 @@ import { VALOR_MAXIMO_DESCONTO_INDEVIDO_PADRAO } from './remessa.service';
 import {
   agoraEmBrasilia,
   AgendamentoParaExecutar,
+  DATA_VALIDA,
   DIAS_METRO,
   DIAS_PERMITIDOS,
   periodoDoMetro,
@@ -93,6 +94,28 @@ export class AgendamentoPagamentoService {
       ativo: l.ativo,
       criadoEm: l.criado_em,
     }));
+  }
+
+  async listarFeriados(): Promise<{ data: string; descricao: string | null }[]> {
+    return this.dataSource.query(`SELECT data::text AS data, descricao FROM public.feriado ORDER BY data`);
+  }
+
+  async incluirFeriado(data: string, descricao: string | undefined, usuarioId: number) {
+    const instante = Date.parse(`${data}T00:00:00Z`);
+    // Recusa datas que não existem no calendário (ex.: 31/02).
+    if (Number.isNaN(instante) || new Date(instante).toISOString().slice(0, 10) !== data) throw erro('Informe uma data válida.');
+    const inseridas = await this.dataSource.query(
+      `INSERT INTO public.feriado (data, descricao, criado_por) VALUES ($1, $2, $3) ON CONFLICT (data) DO NOTHING RETURNING data`,
+      [data, descricao?.trim() || null, usuarioId],
+    );
+    if (inseridas.length === 0) throw erro('Este feriado já está cadastrado.', HttpStatus.CONFLICT);
+    return this.listarFeriados();
+  }
+
+  async excluirFeriado(data: string) {
+    if (!DATA_VALIDA.test(data)) throw erro('Informe uma data válida.');
+    await this.dataSource.query(`DELETE FROM public.feriado WHERE data = $1`, [data]);
+    return this.listarFeriados();
   }
 
   /** O Metrô é sempre diário (dias úteis); o horário pode ser mudado. */
