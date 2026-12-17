@@ -10,8 +10,7 @@ import { IRequest } from 'src/utils/interfaces/request.interface';
 import { parseFimDoDia, parseInicioDoDia } from 'src/utils/date-utils';
 import { PagamentoModalService } from '../service/pagamento-modal.service';
 import { PagamentoConsorcioPrepararDto } from '../dto/pagamento-consorcio-preparar.dto';
-import { PagamentoRenovarNsaDto } from '../dto/pagamento-renovar-nsa.dto';
-import { PagamentoModalArquivoDto, PagamentoModalEnviarBancoDto } from '../dto/pagamento-modal-arquivo.dto';
+import { PagamentoModalArquivoDto, PagamentoModalEnviarBancoDto, PagamentoModalRenovarNsaDto } from '../dto/pagamento-modal-arquivo.dto';
 
 /** Sem informar, o serviço vale o modo do último preparo. */
 const lerGratuidade = (valor?: string) => (valor === undefined ? undefined : String(valor) === 'true');
@@ -89,8 +88,8 @@ export class PagamentoModalController {
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @ApiBearerAuth()
   @HttpCode(HttpStatus.OK)
-  async renovarNsa(@Body() dto: PagamentoRenovarNsaDto) {
-    return this.pagamentoModalService.renovarNsa(dto.nsa);
+  async renovarNsa(@Body() dto: PagamentoModalRenovarNsaDto) {
+    return this.pagamentoModalService.renovarNsa(dto.nsa, dto.gratuidade);
   }
 
   @Post('gerar-remessa')

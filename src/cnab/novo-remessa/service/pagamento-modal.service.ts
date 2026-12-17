@@ -108,9 +108,11 @@ export class PagamentoModalService {
 
   async listarPreparadosAtual(page?: number, pageSize?: number, busca?: string, gratuidade = this.ultimoGratuidade): Promise<IPagamentoConsorcioPreparado[] | IPagamentoConsorcioPreparadoPaginado> {
     const dataPagamento = getInicioDoDiaBrasilia();
+    // O período lembrado é o do último preparo; não vale para listar o outro modo.
+    const mesmoModo = gratuidade === this.ultimoGratuidade;
     return this.pagamentoConsorcioRepository.listarPreparados(dataPagamento, MODAIS, {
-      dataInicio: this.ultimoDataInicio ?? undefined,
-      dataFim: this.ultimoDataFim ?? undefined,
+      dataInicio: (mesmoModo && this.ultimoDataInicio) || undefined,
+      dataFim: (mesmoModo && this.ultimoDataFim) || undefined,
       busca,
       page,
       pageSize,
@@ -149,8 +151,8 @@ export class PagamentoModalService {
   }
 
   /** Reabre a remessa rejeitada pelo banco com um NSA novo, para ser gerada e enviada de novo. */
-  async renovarNsa(nsaRejeitado: number) {
-    const headerName = this.ultimoGratuidade ? HeaderName.GRATUIDADE : HeaderName.MODAL;
+  async renovarNsa(nsaRejeitado: number, gratuidade = this.ultimoGratuidade) {
+    const headerName = gratuidade ? HeaderName.GRATUIDADE : HeaderName.MODAL;
     return this.remessaService.renovarNsaRemessa(nsaRejeitado, headerName);
   }
 
