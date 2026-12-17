@@ -1,4 +1,4 @@
-import { ciclosAnteriores, cicloParaPreparoAutomatico } from './transferencia-arrecadacao.utils';
+import { ciclosAnteriores, cicloParaPreparoAutomatico, valorRotativoCentavos } from './transferencia-arrecadacao.utils';
 
 describe('transferencia-arrecadacao.utils', () => {
   describe('cicloParaPreparoAutomatico (ARR-13)', () => {
@@ -47,6 +47,43 @@ describe('transferencia-arrecadacao.utils', () => {
 
     it('honours a smaller limit', () => {
       expect(ciclosAnteriores(ciclo, 2).map((c) => c.dataInicio)).toEqual(['2026-12-15', '2026-12-11']);
+    });
+  });
+
+  describe('valorRotativoCentavos (ARR-07, ARR-48)', () => {
+    it('rounds per guardador and day, then adds: the ARR-07 example gives R$ 25,01', () => {
+      const linhas = [
+        { userId: 1, dataOrdem: '2026-12-18', valor: 10.004 },
+        { userId: 1, dataOrdem: '2026-12-19', valor: 10.004 },
+        { userId: 2, dataOrdem: '2026-12-20', valor: 5.005 },
+      ];
+      expect(valorRotativoCentavos(linhas)).toBe(2501);
+    });
+
+    it('adds the same guardador and day before rounding', () => {
+      const linhas = [
+        { userId: 1, dataOrdem: '2026-12-18', valor: 0.004 },
+        { userId: 1, dataOrdem: '2026-12-18', valor: 0.004 },
+      ];
+      expect(valorRotativoCentavos(linhas)).toBe(1);
+    });
+
+    it('rounds half up', () => {
+      expect(valorRotativoCentavos([{ userId: 1, dataOrdem: '2026-12-18', valor: 0.005 }])).toBe(1);
+      expect(valorRotativoCentavos([{ userId: 1, dataOrdem: '2026-12-18', valor: 0.00499 }])).toBe(0);
+    });
+
+    it('accepts the numeric strings Postgres returns, without floating-point drift', () => {
+      const linhas = [
+        { userId: 1, dataOrdem: '2026-12-18', valor: '0.10000' },
+        { userId: 1, dataOrdem: '2026-12-18', valor: '0.20000' },
+        { userId: 2, dataOrdem: '2026-12-18', valor: '123456.78901' },
+      ];
+      expect(valorRotativoCentavos(linhas)).toBe(30 + 12345679);
+    });
+
+    it('returns 0 for no rows', () => {
+      expect(valorRotativoCentavos([])).toBe(0);
     });
   });
 });
