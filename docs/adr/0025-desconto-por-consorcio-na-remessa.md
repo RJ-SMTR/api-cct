@@ -38,10 +38,15 @@ bruto de R$ 100.000,00, débito à parte de 5% e R$ 1.000,00 retidos:
 
 - Cada desconto incide sobre o bruto do consórcio no ciclo, e os descontos se somam. Com mais de um pagamento, o valor
   é rateado pelo bruto e a sobra de centavos fica no maior.
-- O ciclo vem da `dataOrdem`. O desconto em R$ é retirado uma vez por ciclo, mesmo com mais de um preparo.
-- Se os descontos de um ciclo alcançam o bruto das ordens daquele ciclo no preparo, o consórcio inteiro fica fora da
-  remessa, inclusive os valores de outros ciclos. As ordens são desagrupadas e o motivo vai para o log. Os demais
-  consórcios seguem.
+- O ciclo vem da `dataOrdem`. O desconto em R$ vale no máximo uma vez por ciclo: cada preparo retira só o que ainda falta
+  dele, descontado o que os pagamentos do ciclo já retiraram. Se o valor for alterado, o ciclo retira o valor novo menos o
+  que já foi retirado. Um pagamento descartado devolve o que tinha retirado.
+- Se os descontos de um ciclo alcançam o bruto das ordens daquele ciclo no preparo, eles ficam limitados a esse bruto
+  (primeiro os percentuais, depois os valores em R$). Essas ordens não recebem nada, os outros ciclos do pagamento são
+  pagos e o que sobrar do desconto em R$ continua valendo no ciclo. O aviso vai para o log e para o pagamento na tela
+  Pagamentos > Consórcios (2026-12-17).
+- Se, com o limite, o pagamento ficaria zerado, o consórcio fica fora da remessa, as ordens são desagrupadas e o motivo
+  vai para o log. Os demais consórcios seguem.
 - Se o cadastro não puder ser lido, o preparo para antes de agrupar. Nada é preparado pelo bruto.
 
 **O cadastro só recebe inserções.** Alterar ou encerrar cria uma versão nova do mesmo desconto, com autor e data. Um ciclo
@@ -72,8 +77,8 @@ API (`api-cct`) e telas (`app-cct`) vão para produção juntas. Na ordem:
 - A necessidade de saldo prevista para a Intersul sobe, porque o débito à parte também sai da conta.
 - Ciclos anteriores à implantação aparecem no "Próximo pagamento" sem os descontos antigos.
 - A tela Pagamentos > Consórcios não avisa quando um consórcio fica fora da remessa. O motivo está sempre no log, e o
-  "Próximo pagamento" só o mostra quando os descontos alcançam o bruto do ciclo exibido. Uma sobra pequena de outro ciclo,
-  que não supera um desconto em R$ ainda não retirado, tira o consórcio da remessa sem aviso nas telas.
+  "Próximo pagamento" o mostra quando os descontos alcançam o bruto do ciclo exibido.
+- O aviso de desconto limitado vem só na resposta do preparo; ao reabrir a tela, ele não aparece de novo.
 - Editar o "Valor BI" da Intersul muda o arquivo, mas, ao efetivar, o retorno registra o bruto menos os retidos, e não o
   valor digitado. A regra do retorno é anterior a esta decisão.
 - A conciliação do extrato (ADR 0024) estima a parte da Intersul sobre o valor efetivado. Com um desconto `retido` na
