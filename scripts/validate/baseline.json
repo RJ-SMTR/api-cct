@@ -33,6 +33,7 @@
     "src/cnab/novo-remessa/service/desconto-consorcio.utils.spec.ts",
     "src/cnab/novo-remessa/service/ordem-pagamento.service.importacao.spec.ts",
     "src/cnab/novo-remessa/service/ordem-pagamento.service.sincronizacao.spec.ts",
+    "src/cnab/novo-remessa/service/pagamento-consorcio.service.spec.ts",
     "src/cnab/novo-remessa/service/pagamento-modal.service.limpar.spec.ts",
     "src/cnab/novo-remessa/service/pagamento-pendente-gratuidade.service.spec.ts",
     "src/cnab/novo-remessa/service/pagamento-pendente-individual.service.spec.ts",

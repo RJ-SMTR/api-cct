@@ -301,6 +301,18 @@ suite('Pagamento de consórcios com descontos (integração, SFTP/BQ mockados)',
     expect(contas[0].grupos.find((g: any) => g.grupo === 'Intersul')).toMatchObject({ agrupado: 100, retido: 10, totalComDesconto: 90 });
   });
 
+  it('preparo interrompido depois de registrar o desconto: a previsão conta o percentual uma vez só', async () => {
+    await ordem(INTERSUL, 100);
+    await desconto();
+    await preparar();
+    await ds.query(`UPDATE ordem_pagamento_agrupado_historico SET "statusRemessa" = 0 WHERE "ordemPagamentoAgrupadoId" IN (SELECT "ordemPagamentoAgrupadoId" FROM ordem_pagamento WHERE "userId" = $1)`, [INTERSUL]);
+    expect(await aplicados()).toEqual([5]);
+
+    const { contas } = await app.get(ProximoPagamentoService).proximoPagamento({ data: '2099-01-07' });
+
+    expect(contas[0].grupos.find((g: any) => g.grupo === 'Intersul')).toMatchObject({ retido: 5, totalComDesconto: 95 });
+  });
+
   it('desconto maior ou igual ao valor: o consórcio fica fora com o motivo, as ordens ficam livres e os demais seguem', async () => {
     await ordem(INTERSUL, 100);
     await ordem(VLT, 50);

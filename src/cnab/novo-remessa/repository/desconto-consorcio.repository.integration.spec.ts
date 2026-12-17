@@ -137,6 +137,14 @@ suite('DescontoConsorcioRepository (PostgreSQL)', () => {
       expect(await repository.temPagamentoEnviado('VLT', '2026-12-15', null)).toBe(false);
     });
 
+    it('ignores a late order: the cycle comes from dataOrdem, not from dataCaptura', async () => {
+      await ordem(HeaderArquivoStatus._3_remessaEnviado);
+      await ds.query(`UPDATE ordem_pagamento SET "dataOrdem" = '2026-12-14'`);
+
+      expect(await repository.temPagamentoEnviado('Intersul', '2026-12-15', null)).toBe(false);
+      expect(await repository.temPagamentoEnviado('Intersul', '2026-12-11', null)).toBe(true);
+    });
+
     it('counts MOBI-Rio BUM as MobiRio', async () => {
       await ordem(HeaderArquivoStatus._3_remessaEnviado, 'MOBI-Rio BUM');
 
@@ -170,6 +178,13 @@ suite('DescontoConsorcioRepository (PostgreSQL)', () => {
       ]);
       expect(parcelas.filter((p) => p.agrupadoId === 11)).toEqual([{ agrupadoId: 11, consorcio: 'MobiRio', cicloInicio: '2026-12-15', valor: '5.00000', valorTotal: '5.00000' }]);
     });
+  });
+
+  it('parcelasPorCiclo puts an order captured in the next cycle in the cycle of its dataOrdem', async () => {
+    await ds.query(`INSERT INTO ordem_pagamento_agrupado VALUES (10, 7)`);
+    await ds.query(`INSERT INTO ordem_pagamento VALUES (1, 'Intersul', '2026-12-18 10:00', '2026-12-17', 10, 7)`);
+
+    expect((await repository.parcelasPorCiclo([10])).map((p) => p.cicloInicio)).toEqual(['2026-12-15']);
   });
 
   describe('applied discounts', () => {
