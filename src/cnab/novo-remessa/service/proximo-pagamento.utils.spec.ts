@@ -197,6 +197,13 @@ describe('proximo-pagamento.utils', () => {
         });
       });
 
+      it('orders still to prepare take only what is left of an amount in R$ partly taken', () => {
+        const fixo = { forma: 'valor' as const, quantia: '1000' };
+        const [bilhetagem] = contas('150000', [desconto(1, 'Intersul', fixo)], '100000', [aplicado(1, '400', fixo)]);
+
+        expect(grupoDe(bilhetagem, 'Intersul')).toMatchObject({ retido: 1000, totalComDesconto: 149000, descontos: [{ descontoId: 1, valor: 1000 }] });
+      });
+
       it('counts the gross amount of the rest when its discounts reach it, so the account is never short', () => {
         const [bilhetagem] = contas('100050', [desconto(1, 'Intersul', { forma: 'valor', quantia: '80' })], '100000', []);
 
@@ -216,7 +223,7 @@ describe('proximo-pagamento.utils', () => {
       const cicloInicio = '2026-12-15';
 
       const grupo = grupoDe(montarContas([{ conta: 'bilhetagem', grupo: 'Intersul', total, agrupado: null, ordens: '1' }], [], descontos)[0], 'Intersul');
-      const preparo = calcularDescontosDoPreparo([{ agrupadoId: 1, consorcio: 'Intersul', cicloInicio, valor: total, valorTotal: total }], new Map([[cicloInicio, { vigentes: descontos, jaAplicados: [] }]]));
+      const preparo = calcularDescontosDoPreparo([{ agrupadoId: 1, consorcio: 'Intersul', cicloInicio, valor: total, valorTotal: total }], new Map([[cicloInicio, { vigentes: descontos, jaAplicados: new Map() }]]));
 
       expect(grupo.foraDaRemessa).toBe(preparo.excluidos.length === 1);
       expect(grupo.totalComDesconto).toBe(preparo.valores.get(1)?.efetivado ?? 0);

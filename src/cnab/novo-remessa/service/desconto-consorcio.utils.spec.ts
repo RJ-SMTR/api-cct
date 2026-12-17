@@ -43,7 +43,19 @@ describe('calcularDescontos', () => {
   it('does not take again an amount in R$ already discounted in the cycle, but keeps the percentage', () => {
     const descontos = [desconto(10, {}), desconto(11, { forma: 'valor', quantia: 1000 })];
 
-    expect(calcularDescontos([pagamento(1, 100000)], descontos, [10, 11]).pagamentos[0].descontos).toEqual([{ id: 10, descontoId: 10, valor: 500000 }]);
+    expect(calcularDescontos([pagamento(1, 100000)], descontos, new Map([[11, 100000]])).pagamentos[0].descontos).toEqual([{ id: 10, descontoId: 10, valor: 500000 }]);
+  });
+
+  it('takes only what is left of an amount in R$ partly discounted in the cycle', () => {
+    const descontos = [desconto(11, { forma: 'valor', quantia: 100 })];
+
+    expect(calcularDescontos([pagamento(1, 1000)], descontos, new Map([[11, 5000]])).pagamentos[0].descontos).toEqual([{ id: 11, descontoId: 11, valor: 5000 }]);
+  });
+
+  it('after a change of the amount in R$, takes the new amount minus what the cycle already took', () => {
+    const descontos = [{ ...desconto(12, { forma: 'valor', quantia: 2000 }), descontoId: 11 }];
+
+    expect(calcularDescontos([pagamento(1, 100000)], descontos, new Map([[11, 100000]])).pagamentos[0].retido).toBe(100000);
   });
 
   it('gives the same result when computed again for the same payments', () => {
@@ -78,7 +90,7 @@ describe('calcularDescontosDoPreparo', () => {
   const C1 = '2026-12-11';
   const C2 = '2026-12-15';
   const parcela = (agrupadoId: number, consorcio: string, cicloInicio: string, valor: number, valorTotal = valor): ParcelaAgrupado => ({ agrupadoId, consorcio, cicloInicio, valor, valorTotal });
-  const ciclo = (vigentes: DescontosDoCiclo['vigentes'] = [], jaAplicados: number[] = []): DescontosDoCiclo => ({ vigentes, jaAplicados });
+  const ciclo = (vigentes: DescontosDoCiclo['vigentes'] = [], jaAplicados: [number, number][] = []): DescontosDoCiclo => ({ vigentes, jaAplicados: new Map(jaAplicados) });
 
   it('gives the remessa amount and, for Intersul, the amount after the separate debit', () => {
     const vigentes = [
@@ -108,7 +120,7 @@ describe('calcularDescontosDoPreparo', () => {
             { ...desconto(10, { quantia: 5 }), consorcio: 'VLT' },
             { ...desconto(12, { forma: 'valor', quantia: 7 }), consorcio: 'VLT' },
           ],
-          [12],
+          [[12, 700]],
         ),
       ],
       [C2, ciclo([{ ...desconto(11, { quantia: 6 }), descontoId: 10, consorcio: 'VLT' }])],
@@ -121,6 +133,35 @@ describe('calcularDescontosDoPreparo', () => {
       [10, C1, 5],
       [11, C2, 12],
     ]);
+  });
+
+  it('limits the discounts of a cycle to its own orders and pays the other cycles of the payment', () => {
+    // A late order of R$ 10 from a cycle that still owes R$ 1,000 of discount, in the same payment as R$ 100,000.
+    const ciclos = new Map([
+      [C1, ciclo([{ ...desconto(10, { quantia: 5 }), consorcio: 'Intersul' }, { ...desconto(11, { forma: 'valor', quantia: 1000 }), consorcio: 'Intersul' }])],
+      [C2, ciclo()],
+    ]);
+
+    const r = calcularDescontosDoPreparo([parcela(1, 'Intersul', C1, 10, 100010), parcela(1, 'Intersul', C2, 100000, 100010)], ciclos);
+
+    expect(r.valores.get(1)).toEqual({ lancamento: 100000, efetivado: 100000 });
+    expect(r.aplicados).toEqual([
+      { id: 10, agrupadoId: 1, cicloInicio: C1, valor: 0.5 },
+      { id: 11, agrupadoId: 1, cicloInicio: C1, valor: 9.5 },
+    ]);
+    expect(r.excluidos).toEqual([]);
+    expect(r.avisos).toEqual([
+      { consorcio: 'Intersul', agrupados: [1], aviso: 'os descontos do ciclo de 2026-12-11 (R$ 1000.50) foram limitados ao valor das ordens desse ciclo (R$ 10.00)' },
+    ]);
+  });
+
+  it('limits a separate debit as well, keeping what is withheld apart', () => {
+    const ciclos = new Map([[C1, ciclo([{ ...desconto(10, { efeito: 'debito_a_parte', forma: 'valor', quantia: 30 }), consorcio: 'Intersul' }])], [C2, ciclo()]]);
+
+    const r = calcularDescontosDoPreparo([parcela(1, 'Intersul', C1, 20, 120), parcela(1, 'Intersul', C2, 100, 120)], ciclos);
+
+    expect(r.valores.get(1)).toEqual({ lancamento: 100, efetivado: 120 });
+    expect(r.aplicados.map((a) => a.valor)).toEqual([20]);
   });
 
   it('leaves out, with the reason, only the consortium whose discounts reach the amount', () => {

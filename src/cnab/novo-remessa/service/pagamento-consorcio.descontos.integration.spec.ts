@@ -313,6 +313,19 @@ suite('Pagamento de consórcios com descontos (integração, SFTP/BQ mockados)',
     expect(contas[0].grupos.find((g: any) => g.grupo === 'Intersul')).toMatchObject({ retido: 5, totalComDesconto: 95 });
   });
 
+  it('ordem atrasada de um ciclo com desconto maior que ela: o desconto se limita a ela, o resto é pago e o pagamento traz o aviso', async () => {
+    await ordem(INTERSUL, 100000);
+    await ordem(INTERSUL, 10);
+    await ds.query(`UPDATE ordem_pagamento SET "dataOrdem" = '2099-01-05' WHERE "userId" = $1 AND valor = 10`, [INTERSUL]);
+    await desconto({ forma: 'valor', quantia: 1000, cicloInicio: '2099-01-02', cicloFim: '2099-01-02' });
+
+    const lista = await preparar();
+
+    expect((await valores()).Intersul).toEqual({ bruto: 100010, lancado: 100000, efetivado: 100000, status: 1 });
+    expect(await aplicados()).toEqual([10]);
+    expect(lista.find((p) => p.nomeConsorcio === 'Intersul')?.avisos).toEqual(['Os descontos do ciclo de 2099-01-02 (R$ 1000.00) foram limitados ao valor das ordens desse ciclo (R$ 10.00)']);
+  });
+
   it('desconto maior ou igual ao valor: o consórcio fica fora com o motivo, as ordens ficam livres e os demais seguem', async () => {
     await ordem(INTERSUL, 100);
     await ordem(VLT, 50);
@@ -358,6 +371,7 @@ suite('Pagamento de consórcios com descontos (integração, SFTP/BQ mockados)',
     expect(lista).toEqual([
       {
         detalheAId: expect.any(Number),
+        agrupadoId: expect.any(Number),
         nomeConsorcio: 'Intersul',
         nomeUsuario: 'TESTE INTERSUL',
         valorAgrupado: 100000,
@@ -368,7 +382,7 @@ suite('Pagamento de consórcios com descontos (integração, SFTP/BQ mockados)',
           { descritivo: 'Desconto judicial', efeito: 'retido', valor: 1000.5 },
         ],
       },
-      { detalheAId: expect.any(Number), nomeConsorcio: 'VLT', nomeUsuario: 'TESTE VLT', valorAgrupado: 50, valorBi: 50, valorDesconto: 0, descontos: [] },
+      { detalheAId: expect.any(Number), agrupadoId: expect.any(Number), nomeConsorcio: 'VLT', nomeUsuario: 'TESTE VLT', valorAgrupado: 50, valorBi: 50, valorDesconto: 0, descontos: [] },
     ]);
 
     const semPedirDescontos = (await app.get(PagamentoConsorcioRepository).listarPreparados(getInicioDoDiaBrasilia(), ['VLT'])) as any[];

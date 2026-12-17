@@ -14,9 +14,12 @@ export interface IPagamentoConsorcioPreparado {
   nomeUsuario: string | null;
   valorAgrupado: number;
   valorBi: number;
-  /** Só na lista de consórcios: total descontado do bruto e cada desconto aplicado. */
+  /** Só na lista de consórcios: agrupamento, total descontado do bruto e cada desconto aplicado. */
+  agrupadoId?: number;
   valorDesconto?: number;
   descontos?: IDescontoAplicado[];
+  /** Só na resposta do preparo: descontos limitados ao valor de um ciclo. */
+  avisos?: string[];
 }
 
 export interface IDescontoAplicado {
@@ -115,6 +118,7 @@ export class PagamentoConsorcioRepository {
 
     const colunasDesconto = comDescontos
       ? `,
+        opa.id AS "agrupadoId",
         (SELECT COALESCE(SUM(a.valor), 0)::float FROM desconto_consorcio_aplicado a WHERE a.ordem_pagamento_agrupado_id = opa.id) AS "valorDesconto",
         (SELECT COALESCE(jsonb_agg(jsonb_build_object('descritivo', d.descritivo, 'efeito', d.efeito, 'valor', a.valor) ORDER BY a.ciclo_inicio, d.desconto_id), '[]')
            FROM desconto_consorcio_aplicado a JOIN desconto_consorcio d ON d.id = a.desconto_consorcio_id

@@ -210,17 +210,29 @@ suite('DescontoConsorcioRepository (PostgreSQL)', () => {
       expect(await linhas()).toEqual([]);
     });
 
+    it('adds up, in cents, what every version of a discount took in the cycle', async () => {
+      await ds.query(`INSERT INTO ordem_pagamento_agrupado VALUES (1), (2), (3)`);
+      const a = await inserir({ forma: 'valor', quantia: 100 });
+      const b = await inserir({ descontoId: a.descontoId, forma: 'valor', quantia: 150 });
+      await repository.gravarAplicados([1, 2], [
+        { id: a.id, agrupadoId: 1, cicloInicio: '2026-12-15', valor: 49.99 },
+        { id: b.id, agrupadoId: 2, cicloInicio: '2026-12-15', valor: 25.01 },
+      ]);
+
+      expect(await repository.aplicadosNoCiclo('2026-12-15', [3])).toEqual(new Map([[a.descontoId, 7500]]));
+    });
+
     it('tells the discounts already taken by other payments of the cycle, until the payment is deleted', async () => {
       await ds.query(`INSERT INTO ordem_pagamento_agrupado VALUES (1), (2)`);
       const a = await inserir();
       await repository.gravarAplicados([1], [{ id: a.id, agrupadoId: 1, cicloInicio: '2026-12-15', valor: 5 }]);
 
-      expect(await repository.aplicadosNoCiclo('2026-12-15', [2])).toEqual([a.descontoId]);
-      expect(await repository.aplicadosNoCiclo('2026-12-15', [1])).toEqual([]);
-      expect(await repository.aplicadosNoCiclo('2026-12-18', [2])).toEqual([]);
+      expect(await repository.aplicadosNoCiclo('2026-12-15', [2])).toEqual(new Map([[a.descontoId, 500]]));
+      expect(await repository.aplicadosNoCiclo('2026-12-15', [1])).toEqual(new Map());
+      expect(await repository.aplicadosNoCiclo('2026-12-18', [2])).toEqual(new Map());
 
       await ds.query(`DELETE FROM ordem_pagamento_agrupado WHERE id = 1`);
-      expect(await repository.aplicadosNoCiclo('2026-12-15', [2])).toEqual([]);
+      expect(await repository.aplicadosNoCiclo('2026-12-15', [2])).toEqual(new Map());
     });
   });
 });

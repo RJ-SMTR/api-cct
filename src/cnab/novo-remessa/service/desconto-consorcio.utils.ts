@@ -51,6 +51,8 @@ export interface PagamentoComDesconto {
 export interface ResultadoDescontos {
   /** The discounts reach the gross amount: the consortium must stay out of the remessa. */
   excluido: boolean;
+  /** The discounts reached the gross amount and were cut down to it (`limitar`). */
+  limitado?: true;
   bruto: number;
   desconto: number;
   pagamentos: PagamentoComDesconto[];
@@ -72,22 +74,35 @@ function ratear(valor: number, brutos: number[], total: number): number[] {
 
 /**
  * Discounts of one consortium's payments in a cycle. Each discount is computed on the total gross amount.
- * `jaAplicados`: `descontoId`s already taken from other payments of the cycle; an amount in R$ is taken once per cycle.
+ * `jaAplicados`: cents of each `descontoId` already taken from other payments of the cycle; an amount in R$ takes only what
+ * is left of it. `limitar`: when the discounts reach the gross amount, cut them down to it (percentages first) instead of
+ * excluding the consortium.
  */
-export function calcularDescontos(pagamentos: PagamentoBruto[], vigentes: DescontoVigente[], jaAplicados: number[] = []): ResultadoDescontos {
+export function calcularDescontos(pagamentos: PagamentoBruto[], vigentes: DescontoVigente[], jaAplicados: Map<number, number> = new Map(), limitar = false): ResultadoDescontos {
   const brutos = pagamentos.map((p) => centavos(p.bruto));
   const bruto = brutos.reduce((s, b) => s + b, 0);
   if (bruto <= 0) {
     return { excluido: false, bruto, desconto: 0, pagamentos: pagamentos.map((p, i) => ({ id: p.id, bruto: brutos[i], liquido: brutos[i], retido: 0, debitoAParte: 0, descontos: [] })) };
   }
 
-  const valores = vigentes.filter((d) => d.forma === 'percentual' || !jaAplicados.includes(d.descontoId)).map((d) => ({ ...d, valor: d.forma === 'percentual' ? percentualDe(bruto, d.quantia) : centavos(d.quantia) }));
+  const valores = vigentes
+    .map((d) => ({ ...d, valor: d.forma === 'percentual' ? percentualDe(bruto, d.quantia) : centavos(d.quantia) - (jaAplicados.get(d.descontoId) ?? 0) }))
+    .filter((d) => d.forma === 'percentual' || d.valor > 0);
   const desconto = valores.reduce((s, d) => s + d.valor, 0);
-  if (desconto >= bruto) return { excluido: true, bruto, desconto, pagamentos: [] };
+  const limitado = desconto >= bruto;
+  if (limitado && !limitar) return { excluido: true, bruto, desconto, pagamentos: [] };
+  if (limitado) {
+    let restante = bruto;
+    for (const d of [...valores].sort((a, b) => Number(b.forma === 'percentual') - Number(a.forma === 'percentual'))) {
+      d.valor = Math.min(d.valor, restante);
+      restante -= d.valor;
+    }
+  }
 
   const rateados = valores.map((d) => ({ ...d, partes: ratear(d.valor, brutos, bruto) }));
   return {
     excluido: false,
+    ...(limitado ? { limitado: true as const } : {}),
     bruto,
     desconto,
     pagamentos: pagamentos.map((p, i) => {
@@ -120,8 +135,8 @@ export interface ParcelaAgrupado {
 
 export interface DescontosDoCiclo {
   vigentes: (DescontoVigente & { consorcio: string })[];
-  /** `descontoId`s already taken in the cycle from other payments. */
-  jaAplicados: number[];
+  /** Cents of each `descontoId` already taken in the cycle from other payments. */
+  jaAplicados: Map<number, number>;
 }
 
 export interface DescontosDoPreparo {
@@ -130,13 +145,19 @@ export interface DescontosDoPreparo {
   /** What each version took from each payment, R$. */
   aplicados: { id: number; agrupadoId: number; cicloInicio: string; valor: number }[];
   excluidos: { consorcio: string; agrupados: number[]; motivo: string }[];
+  /** Cycles whose discounts were cut down to their own orders; the payment goes on with the other cycles. */
+  avisos: { consorcio: string; agrupados: number[]; aviso: string }[];
 }
 
 const emReais = (centavosInteiros: number) => centavosInteiros / 100;
 
-/** Discounts of every payment of a preparation: one calculation per consortium and cycle, added up by payment. */
+/**
+ * Discounts of every payment of a preparation: one calculation per consortium and cycle, added up by payment. A cycle whose
+ * discounts reach its orders pays nothing of them and the other cycles are paid; the consortium is left out only when
+ * nothing would be paid.
+ */
 export function calcularDescontosDoPreparo(parcelas: ParcelaAgrupado[], ciclos: Map<string, DescontosDoCiclo>): DescontosDoPreparo {
-  const resultado: DescontosDoPreparo = { valores: new Map(), aplicados: [], excluidos: [] };
+  const resultado: DescontosDoPreparo = { valores: new Map(), aplicados: [], excluidos: [], avisos: [] };
 
   // Grouping is by person and each consortium is one person; if that changes, the amounts below would be wrong.
   const consorcioDo = new Map<number, string>();
@@ -152,15 +173,21 @@ export function calcularDescontosDoPreparo(parcelas: ParcelaAgrupado[], ciclos: 
       if (!ciclo) throw new Error(`Descontos do ciclo ${cicloInicio} não foram lidos.`);
       const pagamentos = doConsorcio.filter((p) => p.cicloInicio === cicloInicio).map((p) => ({ id: p.agrupadoId, bruto: p.valor }));
       const vigentes = ciclo.vigentes.filter((d) => d.consorcio === consorcio);
-      return { cicloInicio, ...calcularDescontos(pagamentos, vigentes, ciclo.jaAplicados) };
+      return { cicloInicio, ...calcularDescontos(pagamentos, vigentes, ciclo.jaAplicados, true) };
     });
 
     const agrupados = [...new Set(doConsorcio.map((p) => p.agrupadoId))];
-    const excedido = calculos.find((c) => c.excluido);
-    if (excedido) {
-      const motivo = `os descontos do ciclo de ${excedido.cicloInicio} (R$ ${emReais(excedido.desconto).toFixed(2)}) são maiores ou iguais ao valor (R$ ${emReais(excedido.bruto).toFixed(2)})`;
-      resultado.excluidos.push({ consorcio, agrupados, motivo });
+    const descontoDo = (agrupadoId: number) => calculos.flatMap((c) => c.pagamentos.filter((p) => p.id === agrupadoId)).reduce((s, p) => s + p.retido + p.debitoAParte, 0);
+    const limitados = calculos.filter((c) => c.limitado);
+    const descricao = (c: (typeof calculos)[number]) => `os descontos do ciclo de ${c.cicloInicio} (R$ ${emReais(c.desconto).toFixed(2)})`;
+    if (agrupados.some((id) => centavos(doConsorcio.find((p) => p.agrupadoId === id)?.valorTotal) - descontoDo(id) <= 0)) {
+      const excedido = limitados[0] ?? calculos[0];
+      resultado.excluidos.push({ consorcio, agrupados, motivo: `${descricao(excedido)} são maiores ou iguais ao valor (R$ ${emReais(excedido.bruto).toFixed(2)})` });
       continue;
+    }
+    for (const c of limitados) {
+      const doCiclo = [...new Set(doConsorcio.filter((p) => p.cicloInicio === c.cicloInicio).map((p) => p.agrupadoId))];
+      resultado.avisos.push({ consorcio, agrupados: doCiclo, aviso: `${descricao(c)} foram limitados ao valor das ordens desse ciclo (R$ ${emReais(c.bruto).toFixed(2)})` });
     }
 
     for (const agrupadoId of agrupados) {

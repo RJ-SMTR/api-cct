@@ -52,26 +52,29 @@ export class PagamentoConsorcioService {
     const tiposAtualizados = await this.pagamentoConsorcioRepository.sincronizarTipoContaHistorico(dataPagamento, CONSORCIOS, dataInicio, dataFim);
     this.logger.log(`Consórcios agrupados (${tiposAtualizados} histórico(s) com tipo de conta ajustado)`);
 
-    const valores = await this.aplicarDescontos(dataInicio, dataFim);
+    const { valores, avisos } = await this.aplicarDescontos(dataInicio, dataFim);
     const descartes = await this.remessaService.prepararRemessa(dataInicio, dataFim, dataPagamento, CONSORCIOS, false, undefined, undefined, false, undefined, undefined, valores);
     // O que não entrou na remessa não pode consumir o desconto em R$ do ciclo.
     if (descartes.size) await this.descontoRepository.gravarAplicados([...descartes.keys()], []);
 
-    return (await this.pagamentoConsorcioRepository.listarPreparados(dataPagamento, CONSORCIOS, {
+    const preparados = (await this.pagamentoConsorcioRepository.listarPreparados(dataPagamento, CONSORCIOS, {
       dataInicio,
       dataFim,
       comDescontos: true,
     })) as IPagamentoConsorcioPreparado[];
+    return preparados.map((p) => (avisos.has(Number(p.agrupadoId)) ? { ...p, avisos: avisos.get(Number(p.agrupadoId)) } : p));
   }
 
   /**
    * Calcula e registra os descontos dos agrupamentos que a remessa vai preparar e devolve o valor de cada um. O consórcio
-   * cujos descontos alcançam o valor é desagrupado e fica fora, com o motivo no log; os demais seguem.
+   * cujos descontos alcançam todo o valor é desagrupado e fica fora, com o motivo no log; os demais seguem. O ciclo cujos
+   * descontos alcançam só as próprias ordens tem o desconto limitado a elas, com aviso no log e no pagamento.
    */
-  private async aplicarDescontos(dataInicio: Date, dataFim: Date): Promise<Map<number, ValoresPagamento>> {
+  private async aplicarDescontos(dataInicio: Date, dataFim: Date): Promise<{ valores: Map<number, ValoresPagamento>; avisos: Map<number, string[]> }> {
+    const avisos = new Map<number, string[]>();
     // A mesma seleção de `prepararRemessa`.
     const agrupados = (await this.ordemPagamentoAgrupadoService.getOrdens(dataInicio, dataFim, CONSORCIOS)).map((a) => Number(a.id));
-    if (!agrupados.length) return new Map();
+    if (!agrupados.length) return { valores: new Map(), avisos };
 
     const parcelas = await this.descontoRepository.parcelasPorCiclo(agrupados);
     const ciclos = new Map<string, DescontosDoCiclo>();
@@ -79,13 +82,18 @@ export class PagamentoConsorcioService {
       ciclos.set(ciclo, { vigentes: await this.descontoRepository.vigentes(ciclo), jaAplicados: await this.descontoRepository.aplicadosNoCiclo(ciclo, agrupados) });
     }
 
-    const { valores, aplicados, excluidos } = calcularDescontosDoPreparo(parcelas, ciclos);
+    const { valores, aplicados, excluidos, avisos: limitados } = calcularDescontosDoPreparo(parcelas, ciclos);
     await this.descontoRepository.gravarAplicados(agrupados, aplicados);
     for (const { consorcio, agrupados: fora, motivo } of excluidos) {
       await this.pagamentoConsorcioRepository.desfazerAgrupamentos(fora);
       this.logger.warn(`Fora da remessa: ${consorcio}: ${motivo}`);
     }
-    return valores;
+    for (const { consorcio, agrupados: doCiclo, aviso } of limitados) {
+      this.logger.warn(`Desconto limitado: ${consorcio}: ${aviso}`);
+      const texto = aviso.charAt(0).toUpperCase() + aviso.slice(1);
+      doCiclo.forEach((id) => avisos.set(id, [...(avisos.get(id) ?? []), texto]));
+    }
+    return { valores, avisos };
   }
 
   async atualizarValorBi(detalheAId: number, novoValor: number, senha: string, requestUserId: number) {

@@ -16,7 +16,7 @@ describe('PagamentoConsorcioService', () => {
     agrupado = { prepararPagamentoAgrupados: jest.fn(), getOrdens: jest.fn().mockResolvedValue([{ id: 10 }]) };
     descontos = {
       vigentes: jest.fn().mockResolvedValue([vigente]),
-      aplicadosNoCiclo: jest.fn().mockResolvedValue([]),
+      aplicadosNoCiclo: jest.fn().mockResolvedValue(new Map()),
       parcelasPorCiclo: jest.fn().mockResolvedValue([{ agrupadoId: 10, consorcio: 'Intersul', cicloInicio: '2099-01-06', valor: '100000', valorTotal: '100000' }]),
       gravarAplicados: jest.fn(),
     };
@@ -33,6 +33,24 @@ describe('PagamentoConsorcioService', () => {
 
       expect(remessa.prepararRemessa.mock.calls[0][10]).toEqual(new Map([[10, { lancamento: 95000, efetivado: 95000 }]]));
       expect(descontos.gravarAplicados).toHaveBeenCalledWith([10], [{ id: 3, agrupadoId: 10, cicloInicio: '2099-01-06', valor: 5000 }]);
+    });
+
+    it('pays the other cycles when a cycle discount reaches its own orders, and warns on that payment', async () => {
+      descontos.vigentes.mockImplementation(async (ciclo: string) => (ciclo === '2099-01-02' ? [{ ...vigente, forma: 'valor', quantia: '1000.00' }] : []));
+      descontos.parcelasPorCiclo.mockResolvedValue([
+        { agrupadoId: 10, consorcio: 'Intersul', cicloInicio: '2099-01-02', valor: '10', valorTotal: '100010' },
+        { agrupadoId: 10, consorcio: 'Intersul', cicloInicio: '2099-01-06', valor: '100000', valorTotal: '100010' },
+      ]);
+      preparo.listarPreparados.mockResolvedValue([{ detalheAId: 50, agrupadoId: 10, valorBi: 100000 }, { detalheAId: 51, agrupadoId: 11, valorBi: 50 }]);
+
+      const lista = await service.prepararPagamentos(INICIO, FIM);
+
+      expect(remessa.prepararRemessa.mock.calls[0][10]).toEqual(new Map([[10, { lancamento: 100000, efetivado: 100000 }]]));
+      expect(preparo.desfazerAgrupamentos).not.toHaveBeenCalled();
+      expect(lista).toEqual([
+        { detalheAId: 50, agrupadoId: 10, valorBi: 100000, avisos: ['Os descontos do ciclo de 2099-01-02 (R$ 1000.00) foram limitados ao valor das ordens desse ciclo (R$ 10.00)'] },
+        { detalheAId: 51, agrupadoId: 11, valorBi: 50 },
+      ]);
     });
 
     it('stops before grouping when the discounts cannot be read', async () => {

@@ -152,7 +152,9 @@ const comDigito = (numero: string | null, digito: string | null) => (numero ? (d
  */
 function descontosDoGrupo(total: number, preparado: number, aplicados: DescontoAplicadoCiclo[], vigentes: DescontoConsorcioCiclo[]) {
   const pendente = total - preparado;
-  const { excluido, pagamentos } = calcularDescontos([{ id: 0, bruto: reais(pendente) }], vigentes, aplicados.map((d) => d.descontoId));
+  const jaAplicados = new Map<number, number>();
+  aplicados.forEach((d) => jaAplicados.set(d.descontoId, (jaAplicados.get(d.descontoId) ?? 0) + centavos(d.valor)));
+  const { excluido, pagamentos } = calcularDescontos([{ id: 0, bruto: reais(pendente) }], vigentes, jaAplicados);
   const previsto = pagamentos[0];
   const aplicadoDo = (efeito: EfeitoDesconto) => aplicados.filter((d) => d.efeito === efeito).reduce((s, d) => s + centavos(d.valor), 0);
   const retido = aplicadoDo('retido') + (previsto?.retido ?? 0);

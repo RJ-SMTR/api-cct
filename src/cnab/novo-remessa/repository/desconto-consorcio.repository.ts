@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { sqlNormalizarGrupo } from '../service/dashboard-pagamentos.utils';
-import { EfeitoDesconto, FormaDesconto, ParcelaAgrupado } from '../service/desconto-consorcio.utils';
+import { EfeitoDesconto, FormaDesconto, ParcelaAgrupado, centavos } from '../service/desconto-consorcio.utils';
 import { DescontoAplicadoCiclo } from '../service/proximo-pagamento.utils';
 import { DIAS_FOLGA_CAPTURA } from './proximo-pagamento.repository';
 import { agrupadoPreparado } from './agrupado-preparado.sql';
@@ -137,17 +137,18 @@ export class DescontoConsorcioRepository {
     );
   }
 
-  /** `descontoId`s already taken in the cycle from payments other than `agrupadosIgnorados`. */
-  async aplicadosNoCiclo(cicloInicio: string, agrupadosIgnorados: number[]): Promise<number[]> {
-    const linhas = await this.dataSource.query(
-      `SELECT DISTINCT d.desconto_id AS "descontoId"
+  /** Cents of each `descontoId` already taken in the cycle from payments other than `agrupadosIgnorados`. */
+  async aplicadosNoCiclo(cicloInicio: string, agrupadosIgnorados: number[]): Promise<Map<number, number>> {
+    const linhas: { descontoId: number; valor: string }[] = await this.dataSource.query(
+      `SELECT d.desconto_id AS "descontoId", SUM(a.valor)::text AS valor
          FROM public.desconto_consorcio_aplicado a
          JOIN public.desconto_consorcio d ON d.id = a.desconto_consorcio_id
         WHERE a.ciclo_inicio = $1::date AND a.ordem_pagamento_agrupado_id <> ALL($2::integer[])
+        GROUP BY 1
         ORDER BY 1`,
       [cicloInicio, agrupadosIgnorados],
     );
-    return linhas.map((l: { descontoId: number }) => l.descontoId);
+    return new Map(linhas.map((l) => [l.descontoId, centavos(l.valor)]));
   }
 
   /** What each discount version took from the cycle's prepared payments. */
