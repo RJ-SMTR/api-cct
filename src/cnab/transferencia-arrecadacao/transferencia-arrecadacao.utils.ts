@@ -111,3 +111,29 @@ export function calcularConta(args: { ciclo: ValoresCiclo; anteriores: ValoresCi
     parcelas,
   };
 }
+
+export const CONTAS_TRANSFERENCIA = ['bilhetagem', 'rotativo'] as const;
+export type ContaTransferencia = (typeof CONTAS_TRANSFERENCIA)[number];
+
+export interface DiferencaAprovacao {
+  conta: ContaTransferencia;
+  preparado: number;
+  recalculado: number;
+}
+
+/** Accounts whose amount to transfer changed between preparation and approval (ARR-29). A missing account is 0. */
+export function diferencasDeAprovacao(
+  preparado: { conta: ContaTransferencia; centavos: number }[],
+  recalculado: { conta: ContaTransferencia; centavos: number }[],
+): DiferencaAprovacao[] {
+  const valor = (lista: { conta: ContaTransferencia; centavos: number }[], conta: ContaTransferencia) =>
+    lista.find((item) => item.conta === conta)?.centavos ?? 0;
+  return CONTAS_TRANSFERENCIA.map((conta) => ({ conta, preparado: valor(preparado, conta), recalculado: valor(recalculado, conta) })).filter(
+    (d) => d.preparado !== d.recalculado,
+  );
+}
+
+/** The Arrecadação payer is created with account `000000000000` until the real bank data arrives (ARR-19, ARR-32). */
+export function isContaPlaceholder(conta: string | null | undefined): boolean {
+  return !conta || conta.trim() === '' || /^0+$/.test(conta.trim());
+}

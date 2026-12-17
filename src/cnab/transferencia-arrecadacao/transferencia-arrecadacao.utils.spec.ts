@@ -1,4 +1,4 @@
-import { calcularConta, ciclosAnteriores, cicloParaPreparoAutomatico, valorRotativoCentavos } from './transferencia-arrecadacao.utils';
+import { calcularConta, ciclosAnteriores, cicloParaPreparoAutomatico, diferencasDeAprovacao, isContaPlaceholder, valorRotativoCentavos } from './transferencia-arrecadacao.utils';
 
 describe('transferencia-arrecadacao.utils', () => {
   describe('cicloParaPreparoAutomatico (ARR-13)', () => {
@@ -149,6 +149,36 @@ describe('transferencia-arrecadacao.utils', () => {
       expect(r.aTransferir).toBe(0);
       expect(r.excedente).toBe(0);
       expect(r.parcelas).toEqual([]);
+    });
+  });
+
+  describe('diferencasDeAprovacao (ARR-29)', () => {
+    it('returns nothing when every account matches', () => {
+      const preparado = [{ conta: 'bilhetagem' as const, centavos: 1000 }, { conta: 'rotativo' as const, centavos: 200 }];
+      expect(diferencasDeAprovacao(preparado, [...preparado].reverse())).toEqual([]);
+    });
+
+    it('lists each account whose value changed, appeared or disappeared, with both values', () => {
+      expect(
+        diferencasDeAprovacao(
+          [{ conta: 'bilhetagem', centavos: 1000 }, { conta: 'rotativo', centavos: 200 }],
+          [{ conta: 'bilhetagem', centavos: 1500 }],
+        ),
+      ).toEqual([
+        { conta: 'bilhetagem', preparado: 1000, recalculado: 1500 },
+        { conta: 'rotativo', preparado: 200, recalculado: 0 },
+      ]);
+      expect(diferencasDeAprovacao([], [{ conta: 'rotativo', centavos: 300 }])).toEqual([{ conta: 'rotativo', preparado: 0, recalculado: 300 }]);
+    });
+  });
+
+  describe('isContaPlaceholder (ARR-19, ARR-32)', () => {
+    it.each(['000000000000', '', '   ', null, undefined])('treats %p as placeholder', (conta) => {
+      expect(isContaPlaceholder(conta)).toBe(true);
+    });
+
+    it('treats a real account as real', () => {
+      expect(isContaPlaceholder('000600071084')).toBe(false);
     });
   });
 });
