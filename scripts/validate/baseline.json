@@ -55,6 +55,7 @@
     "src/cnab/service/extrato/extrato-conciliacao.utils.spec.ts",
     "src/cnab/service/extrato/extrato-dashboard.utils.spec.ts",
     "src/cnab/transferencia-arrecadacao/transferencia-arrecadacao.utils.spec.ts",
+    "src/cnab/transferencia-arrecadacao/transferencia-cnab.utils.spec.ts",
     "src/cron-jobs/cron-jobs-pendentes.spec.ts",
     "src/mail-history/pipes/mail-history-validation.pipe.spec.ts",
     "src/mail/mail.service.spec.ts",
