@@ -4,7 +4,7 @@
  */
 import { CreateTransferenciaArrecadacao1797000000000 } from 'src/database/migrations/3-cnab-refactor/1797000000000-CreateTransferenciaArrecadacao';
 import { DataSource } from 'typeorm';
-import { TransferenciaArrecadacaoRepository } from './transferencia-arrecadacao.repository';
+import { NovoPreparo, TransferenciaArrecadacaoRepository } from './transferencia-arrecadacao.repository';
 
 const suite = process.env.TRANSFERENCIA_ARRECADACAO_TEST_PORT ? describe : describe.skip;
 const BANCO = `transferencia_arrecadacao_teste_${process.pid}`;
@@ -174,6 +174,124 @@ suite('TransferenciaArrecadacaoRepository (PostgreSQL)', () => {
       expect(historico.map((p) => p.id)).toEqual([c, b, a]);
       expect(historico[0].transferencias.map((t) => t.conta)).toEqual(['bilhetagem']);
       expect(historico[1].transferencias).toEqual([]);
+    });
+  });
+
+  const novoPreparo = (parcial: Partial<NovoPreparo> = {}): NovoPreparo => ({
+    cicloInicio: '2026-12-18',
+    cicloFim: '2026-12-21',
+    dataPagamento: '2026-12-22',
+    origem: 'manual',
+    preparadoPor: 7,
+    transferencias: [
+      { conta: 'bilhetagem', pagadorDestinoId: 1, parcelas: [{ cicloInicioOrigem: '2026-12-18', centavos: 900 }, { cicloInicioOrigem: '2026-12-15', centavos: 100 }] },
+      { conta: 'rotativo', pagadorDestinoId: 3, parcelas: [{ cicloInicioOrigem: '2026-12-18', centavos: 2501 }] },
+    ],
+    ...parcial,
+  });
+
+  const situacoes = async (tabela: string) =>
+    (await ds.query(`SELECT situacao, count(*)::int AS n FROM ${tabela} GROUP BY situacao ORDER BY situacao`)).map((l: { situacao: string; n: number }) => `${l.situacao}:${l.n}`);
+
+  describe('gravarPreparo (ARR-03, ARR-04, ARR-16, ARR-17)', () => {
+    it('stores the preparo waiting for approval, one transfer per account with the sum of its parcels', async () => {
+      const id = await repository.gravarPreparo(novoPreparo());
+      const preparo = await repository.preparoPorId(id);
+      expect(preparo).toMatchObject({ situacao: 'aguardandoAprovacao', origem: 'manual', preparadoPor: 'Pessoa Master', nsa: null });
+      expect(preparo?.transferencias.map((t) => [t.conta, t.valorCentavos, t.situacao, t.numeroDocumento])).toEqual([
+        ['bilhetagem', 1000, 'aguardandoAprovacao', null],
+        ['rotativo', 2501, 'aguardandoAprovacao', null],
+      ]);
+    });
+
+    it('a new preparo cancels the waiting one of the same cycle and deletes nothing', async () => {
+      const primeiro = await repository.gravarPreparo(novoPreparo());
+      const segundo = await repository.gravarPreparo(novoPreparo({ origem: 'job', preparadoPor: null }));
+      expect((await repository.preparoPorId(primeiro))?.situacao).toBe('cancelado');
+      expect((await repository.preparoPorId(primeiro))?.transferencias.every((t) => t.situacao === 'cancelado')).toBe(true);
+      expect((await repository.preparoPorId(segundo))?.situacao).toBe('aguardandoAprovacao');
+      expect(await situacoes('transferencia_arrecadacao_preparo')).toEqual(['aguardandoAprovacao:1', 'cancelado:1']);
+      expect(await situacoes('transferencia_arrecadacao')).toEqual(['aguardandoAprovacao:2', 'cancelado:2']);
+    });
+
+    it('does not touch the waiting preparo of another cycle', async () => {
+      const outro = await repository.gravarPreparo(novoPreparo({ cicloInicio: '2026-12-15', cicloFim: '2026-12-17', dataPagamento: '2026-12-18' }));
+      await repository.gravarPreparo(novoPreparo());
+      expect((await repository.preparoPorId(outro))?.situacao).toBe('aguardandoAprovacao');
+    });
+
+    it('two concurrent preparos of the same cycle leave exactly one waiting for approval', async () => {
+      const ids = await Promise.all([repository.gravarPreparo(novoPreparo()), repository.gravarPreparo(novoPreparo({ origem: 'job', preparadoPor: null }))]);
+      expect(new Set(ids).size).toBe(2);
+      expect(await situacoes('transferencia_arrecadacao_preparo')).toEqual(['aguardandoAprovacao:1', 'cancelado:1']);
+    });
+  });
+
+  describe('approval transitions (ARR-27, ARR-28, ARR-33, ARR-53)', () => {
+    it('travarPreparo locks the row: a second approval waits until the first commits and then sees the new state', async () => {
+      const id = await repository.gravarPreparo(novoPreparo());
+      const ordem: string[] = [];
+      const aprovar = (rotulo: string) =>
+        ds.transaction(async (manager) => {
+          const preparo = await repository.travarPreparo(manager, id);
+          ordem.push(`${rotulo}:${preparo?.situacao}`);
+          if (preparo?.situacao !== 'aguardandoAprovacao') return;
+          await new Promise((r) => setTimeout(r, 300));
+          await repository.marcarEnviando(manager, id, { nsa: 900, aprovadoPor: 8 });
+        });
+      await Promise.all([aprovar('a'), aprovar('b')]);
+      expect(ordem.map((o) => o.split(':')[1])).toEqual(['aguardandoAprovacao', 'enviando']);
+    });
+
+    it('marcarEnviando records NSA and approver and gives each transfer a unique document number from the sequence', async () => {
+      const a = await repository.gravarPreparo(novoPreparo());
+      const b = await repository.gravarPreparo(novoPreparo({ cicloInicio: '2026-12-15', cicloFim: '2026-12-17', dataPagamento: '2026-12-18' }));
+      const enviandoA = await ds.transaction((m) => repository.marcarEnviando(m, a, { nsa: 901, aprovadoPor: 8 }));
+      const enviandoB = await ds.transaction((m) => repository.marcarEnviando(m, b, { nsa: 902, aprovadoPor: 8 }));
+      const numeros = [...enviandoA, ...enviandoB].map((t) => t.numeroDocumento);
+      expect(numeros.every((n) => Number.isInteger(n) && n > 0)).toBe(true);
+      expect(new Set(numeros).size).toBe(4);
+      const preparo = await repository.preparoPorId(a);
+      expect(preparo).toMatchObject({ situacao: 'enviando', nsa: 901, aprovadoPor: 'Pessoa TI' });
+      expect(preparo?.aprovadoEm).toBeInstanceOf(Date);
+      expect(preparo?.transferencias.map((t) => t.situacao)).toEqual(['enviando', 'enviando']);
+    });
+
+    it('marcarEnviado and marcarErroEnvio close the sending step', async () => {
+      const ok = await repository.gravarPreparo(novoPreparo());
+      await ds.transaction((m) => repository.marcarEnviando(m, ok, { nsa: 903, aprovadoPor: 8 }));
+      await repository.marcarEnviado(ok, 'smtr_prefeiturarj_211226_220000.rem');
+      expect(await repository.preparoPorId(ok)).toMatchObject({ situacao: 'enviado', nomeArquivo: 'smtr_prefeiturarj_211226_220000.rem' });
+      expect((await repository.preparoPorId(ok))?.transferencias.map((t) => t.situacao)).toEqual(['enviado', 'enviado']);
+
+      const falha = await repository.gravarPreparo(novoPreparo({ cicloInicio: '2026-12-15', cicloFim: '2026-12-17', dataPagamento: '2026-12-18' }));
+      await ds.transaction((m) => repository.marcarEnviando(m, falha, { nsa: 904, aprovadoPor: 8 }));
+      await repository.marcarErroEnvio(falha);
+      expect((await repository.preparoPorId(falha))?.situacao).toBe('erroEnvio');
+      expect((await repository.preparoPorId(falha))?.transferencias.map((t) => t.situacao)).toEqual(['erroEnvio', 'erroEnvio']);
+    });
+
+    it('cancelar records the reason and only cancels a waiting preparo', async () => {
+      const id = await repository.gravarPreparo(novoPreparo());
+      await repository.cancelar(id, 'Valores mudaram desde o preparo');
+      expect(await repository.preparoPorId(id)).toMatchObject({ situacao: 'cancelado', motivoCancelamento: 'Valores mudaram desde o preparo' });
+    });
+  });
+
+  describe('return (ARR-34)', () => {
+    it.each(['enviando', 'enviado', 'erroEnvio'])('finds a transfer in %s by its document number and records the outcome', async (situacao) => {
+      await registrar({ cicloInicio: '2026-12-15', transferencias: [{ conta: 'rotativo', situacao, numeroDocumento: 55, parcelas: [['2026-12-15', 10]] }] });
+      const achada = await repository.acharParaRetorno(55);
+      expect(achada).toMatchObject({ situacao, conta: 'rotativo' });
+      await repository.registrarRetorno(Number(achada?.id), 'efetivado', '00');
+      const [t] = (await repository.historico())[0].transferencias;
+      expect(t).toMatchObject({ situacao: 'efetivado', ocorrencias: '00' });
+      expect(t.retornoEm).toBeInstanceOf(Date);
+    });
+
+    it.each(['aguardandoAprovacao', 'cancelado', 'efetivado', 'rejeitado'])('ignores a transfer in %s', async (situacao) => {
+      await registrar({ cicloInicio: '2026-12-15', transferencias: [{ conta: 'rotativo', situacao, numeroDocumento: 56, parcelas: [['2026-12-15', 10]] }] });
+      expect(await repository.acharParaRetorno(56)).toBeNull();
     });
   });
 });

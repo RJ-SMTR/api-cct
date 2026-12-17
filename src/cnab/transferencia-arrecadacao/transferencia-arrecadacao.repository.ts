@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Pagador } from 'src/cnab/entity/pagamento/pagador.entity';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { ContaTransferencia, LinhaGuardador, Parcela } from './transferencia-arrecadacao.utils';
 
 export type SituacaoPreparo = 'aguardandoAprovacao' | 'cancelado' | 'enviando' | 'enviado' | 'erroEnvio';
@@ -39,6 +39,26 @@ export interface PreparoRegistro {
   enviadoEm: Date | null;
   motivoCancelamento: string | null;
   transferencias: TransferenciaRegistro[];
+}
+
+export interface NovoPreparo {
+  cicloInicio: string;
+  cicloFim: string;
+  dataPagamento: string;
+  origem: 'job' | 'manual';
+  /** Null when the job prepares. */
+  preparadoPor: number | null;
+  /** Only accounts with something to transfer; each amount is the sum of its parcels. */
+  transferencias: { conta: ContaTransferencia; pagadorDestinoId: number; parcelas: Parcela[] }[];
+}
+
+/** Transfer as it leaves for the bank, with its document number. */
+export interface TransferenciaEnviando {
+  id: number;
+  conta: ContaTransferencia;
+  pagadorDestinoId: number;
+  valorCentavos: number;
+  numeroDocumento: number;
 }
 
 const COLUNAS_PREPARO = `p.id, p.ciclo_inicio::text AS "cicloInicio", p.ciclo_fim::text AS "cicloFim", p.data_pagamento::text AS "dataPagamento",
@@ -153,5 +173,126 @@ export class TransferenciaArrecadacaoRepository {
       porPreparo.set(preparoId, lista);
     }
     return porPreparo;
+  }
+
+  /**
+   * Stores a preparo waiting for approval (ARR-16) and cancels the one already waiting for the same cycle (ARR-17).
+   * The transaction lock serialises concurrent preparos of a cycle; the partial unique index is the last barrier (ARR-03).
+   */
+  async gravarPreparo(novo: NovoPreparo): Promise<number> {
+    return this.dataSource.transaction(async (manager) => {
+      await manager.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`transf-arrec:${novo.cicloInicio}`]);
+      await this.cancelarAguardando(manager, `p.ciclo_inicio = $1`, [novo.cicloInicio], 'Substituído por um novo preparo');
+      const [{ id }] = await manager.query(
+        `INSERT INTO public.transferencia_arrecadacao_preparo (ciclo_inicio, ciclo_fim, data_pagamento, situacao, origem, preparado_por)
+         VALUES ($1, $2, $3, 'aguardandoAprovacao', $4, $5) RETURNING id`,
+        [novo.cicloInicio, novo.cicloFim, novo.dataPagamento, novo.origem, novo.preparadoPor],
+      );
+      for (const transferencia of novo.transferencias) {
+        const valorCentavos = transferencia.parcelas.reduce((soma, p) => soma + p.centavos, 0);
+        const [{ id: transferenciaId }] = await manager.query(
+          `INSERT INTO public.transferencia_arrecadacao (preparo_id, conta, pagador_destino_id, valor_centavos, situacao)
+           VALUES ($1, $2, $3, $4, 'aguardandoAprovacao') RETURNING id`,
+          [id, transferencia.conta, transferencia.pagadorDestinoId, valorCentavos],
+        );
+        for (const parcela of transferencia.parcelas) {
+          await manager.query(
+            `INSERT INTO public.transferencia_arrecadacao_parcela (transferencia_id, ciclo_inicio_origem, valor_centavos) VALUES ($1, $2, $3)`,
+            [transferenciaId, parcela.cicloInicioOrigem, parcela.centavos],
+          );
+        }
+      }
+      return id as number;
+    });
+  }
+
+  /** Locks the preparo row until the caller's transaction ends (ARR-33). */
+  async travarPreparo(manager: EntityManager, id: number): Promise<Pick<PreparoRegistro, 'id' | 'cicloInicio' | 'cicloFim' | 'dataPagamento' | 'situacao'> | null> {
+    const [preparo] = await manager.query(
+      `SELECT id, ciclo_inicio::text AS "cicloInicio", ciclo_fim::text AS "cicloFim", data_pagamento::text AS "dataPagamento", situacao
+         FROM public.transferencia_arrecadacao_preparo WHERE id = $1 FOR UPDATE`,
+      [id],
+    );
+    return preparo ?? null;
+  }
+
+  /** Cancels a preparo that is still waiting for approval, with the reason (ARR-29). */
+  async cancelar(id: number, motivo: string, manager: EntityManager = this.dataSource.manager): Promise<void> {
+    await this.cancelarAguardando(manager, `p.id = $1`, [id], motivo);
+  }
+
+  /**
+   * Approval: records NSA and approver, moves the preparo and its transfers to `enviando` before anything is sent
+   * (ARR-53) and gives each transfer a document number from its own sequence.
+   */
+  async marcarEnviando(manager: EntityManager, id: number, args: { nsa: number; aprovadoPor: number }): Promise<TransferenciaEnviando[]> {
+    await manager.query(
+      `UPDATE public.transferencia_arrecadacao_preparo SET situacao = 'enviando', nsa = $2, aprovado_por = $3, aprovado_em = now() WHERE id = $1`,
+      [id, args.nsa, args.aprovadoPor],
+    );
+    const linhas = await manager.query(
+      `UPDATE public.transferencia_arrecadacao
+          SET situacao = 'enviando', numero_documento = nextval('public.transferencia_arrecadacao_numero_documento_seq')
+        WHERE preparo_id = $1 AND situacao = 'aguardandoAprovacao'
+        RETURNING id, conta, pagador_destino_id AS "pagadorDestinoId", valor_centavos::text AS "valorCentavos", numero_documento AS "numeroDocumento"`,
+      [id],
+    );
+    // pg returns [rows, count] for UPDATE ... RETURNING through EntityManager.query.
+    const transferencias: (Omit<TransferenciaEnviando, 'valorCentavos'> & { valorCentavos: string })[] = Array.isArray(linhas[0]) ? linhas[0] : linhas;
+    return transferencias
+      .map((t) => ({ ...t, valorCentavos: Number(t.valorCentavos) }))
+      .sort((a, b) => (a.conta === b.conta ? 0 : a.conta === 'bilhetagem' ? -1 : 1));
+  }
+
+  async marcarEnviado(id: number, nomeArquivo: string): Promise<void> {
+    await this.encerrarEnvio(id, 'enviado', nomeArquivo);
+  }
+
+  async marcarErroEnvio(id: number): Promise<void> {
+    await this.encerrarEnvio(id, 'erroEnvio', null);
+  }
+
+  /** Transfer of the return line: by document number, among those that may have reached the bank (ARR-34). */
+  async acharParaRetorno(numeroDocumento: number): Promise<{ id: number; preparoId: number; conta: ContaTransferencia; situacao: SituacaoTransferencia } | null> {
+    const [transferencia] = await this.dataSource.query(
+      `SELECT id, preparo_id AS "preparoId", conta, situacao FROM public.transferencia_arrecadacao
+        WHERE numero_documento = $1 AND situacao IN ('enviando', 'enviado', 'erroEnvio')`,
+      [numeroDocumento],
+    );
+    return transferencia ?? null;
+  }
+
+  async registrarRetorno(id: number, situacao: 'efetivado' | 'rejeitado', ocorrencias: string): Promise<void> {
+    await this.dataSource.query(`UPDATE public.transferencia_arrecadacao SET situacao = $2, ocorrencias = $3, retorno_em = now() WHERE id = $1`, [
+      id,
+      situacao,
+      ocorrencias,
+    ]);
+  }
+
+  private async cancelarAguardando(manager: EntityManager, filtro: string, parametros: unknown[], motivo: string): Promise<void> {
+    const ids: { id: number }[] = await manager.query(
+      `SELECT p.id FROM public.transferencia_arrecadacao_preparo p WHERE p.situacao = 'aguardandoAprovacao' AND ${filtro}`,
+      parametros,
+    );
+    if (ids.length === 0) return;
+    const lista = ids.map((l) => l.id);
+    await manager.query(
+      `UPDATE public.transferencia_arrecadacao_preparo SET situacao = 'cancelado', motivo_cancelamento = $2 WHERE id = ANY($1)`,
+      [lista, motivo],
+    );
+    await manager.query(`UPDATE public.transferencia_arrecadacao SET situacao = 'cancelado' WHERE preparo_id = ANY($1) AND situacao = 'aguardandoAprovacao'`, [lista]);
+  }
+
+  private async encerrarEnvio(id: number, situacao: 'enviado' | 'erroEnvio', nomeArquivo: string | null): Promise<void> {
+    await this.dataSource.transaction(async (manager) => {
+      await manager.query(
+        `UPDATE public.transferencia_arrecadacao_preparo
+            SET situacao = $2::varchar, nome_arquivo = COALESCE($3::varchar, nome_arquivo), enviado_em = CASE WHEN $2::varchar = 'enviado' THEN now() ELSE enviado_em END
+          WHERE id = $1 AND situacao = 'enviando'`,
+        [id, situacao, nomeArquivo],
+      );
+      await manager.query(`UPDATE public.transferencia_arrecadacao SET situacao = $2 WHERE preparo_id = $1 AND situacao = 'enviando'`, [id, situacao]);
+    });
   }
 }
