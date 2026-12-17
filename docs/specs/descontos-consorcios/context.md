@@ -40,10 +40,11 @@ Tela Pagamentos > Descontos para cadastrar, por consórcio da Conta Bilhetagem, 
 
 ### Agent's Discretion
 
-- Consórcios do cadastro, acesso, ciclo pela `dataOrdem`, regra de vigência, soma de vários descontos, rateio entre pagamentos, pagamento descartado e versões no alterar e no encerrar. Foram apresentados como padrão, e o usuário não fez objeção. Todos estão na tabela de premissas da spec.
+- Consórcios do cadastro, acesso, ciclo pela `dataOrdem`, regra de vigência, soma de vários descontos, ciclo enviado, versões no alterar e no encerrar, preparado que não muda e pagamento descartado. São padrões do agente, listados no chat mas não confirmados um a um. Estão na spec como "a confirmar".
 
 ### Declined / Undiscussed Gray Areas → Assumptions
 
+- Base de comparação do bloqueio: em aberto, perguntada ao usuário.
 - Arredondamento, precisão dos valores, tamanho do descritivo e comparação do bloqueio com o bruto do preparo foram decididos pelo agente. Estão na spec como "n - padrão razoável".
 
 ---

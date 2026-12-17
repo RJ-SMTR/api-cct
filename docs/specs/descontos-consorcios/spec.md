@@ -23,7 +23,7 @@ Descontos de consórcio, como os judiciais e os 5% da Intersul, não têm cadast
 | Migrar os registros de `desconto_grupo_pagamento` | Foram criados com o aviso de que não alteram a remessa; migrar reduziria pagamentos sem aprovação. A tabela fica só para consulta. |
 | Desconto de pagamento indevido de guardadores | Fluxo próprio, já existente. |
 | Novas colunas de desconto nos relatórios | Não pedido; os relatórios continuam lendo o valor lançado. |
-| Conciliação do extrato da Intersul (ADR 0024) | Continua como está: os 5% seguem como DEBITO AUTORIZADO na mesma conta. |
+| Outras regras da conciliação do extrato (ADR 0024) | Só muda a parte da Intersul (DESC-47); o resto continua como está. |
 
 ---
 
@@ -36,22 +36,24 @@ Descontos de consórcio, como os judiciais e os 5% da Intersul, não têm cadast
 | Desconto em R$ | Retirado uma vez por ciclo de pagamento, enquanto vigente; parcela única = vigência de um ciclo | Decisão do usuário, 2026-12-17 | y |
 | Descontos do preparo maiores ou iguais ao bruto do preparo | Bloqueia só o preparo desse consórcio nesse ciclo; os outros consórcios seguem; o motivo é mostrado | Decisão do usuário, 2026-12-17 | y |
 | "Valor BI" de pagamento com desconto | Não pode ser editado; para mudar, altera o desconto e refaz o preparo | Decisão do usuário, 2026-12-17. Consequência: o "Valor BI" da Intersul deixa de ser editável quando os 5% estão cadastrados | y |
-| Consórcios do cadastro | VLT, Intersul, Transcarioca, Internorte, MobiRio, Santa Cruz, TUSE, GTU. `MOBI-Rio BUM` usa o desconto de MobiRio | Mesma lista e agrupamento do dashboard (`CONSORCIOS_BILHETAGEM`, `sqlNormalizarGrupo`) | y (assumido, sem objeção) |
-| Acesso | Admin Master TI por padrão; liberável em "Permissão de Usuários" pela chave `pagamentos-descontos` | Mesmo padrão de Pagamentos > Configurações | y (assumido, sem objeção) |
-| Ciclo de uma ordem | Ciclo de pagamento da `dataOrdem`: ordens de sexta a segunda são pagas na terça e as de terça a quinta, na sexta. O primeiro dia do ciclo é a sexta ou a terça | Regra de `periodoDoPagamento`; o dashboard já usa `dataOrdem`. Preparo e dashboard precisam da mesma identidade | y (assumido, sem objeção) |
-| Vigência | Início obrigatório e fim opcional (datas). O desconto vale num ciclo se início ≤ primeiro dia do ciclo e (fim vazio ou fim ≥ primeiro dia do ciclo) | Mesma regra do desconto atual do dashboard | y (assumido, sem objeção) |
-| Vários descontos no mesmo consórcio | Permitidos; cada percentual incide sobre o bruto e os descontos se somam; o resultado não depende da ordem | Judicial e 5% da Intersul coexistem | y (assumido, sem objeção) |
-| Arredondamento | Cada desconto percentual é arredondado para centavos (meio para cima) sobre o bruto do pagamento de origem | Valores monetários do projeto são em centavos | n - padrão razoável |
+| Consórcios do cadastro | VLT, Intersul, Transcarioca, Internorte, MobiRio, Santa Cruz, TUSE, GTU. `MOBI-Rio BUM` usa o desconto de MobiRio | Mesma lista e agrupamento do dashboard (`CONSORCIOS_BILHETAGEM`, `sqlNormalizarGrupo`) | n - padrão do agente, a confirmar |
+| Acesso | Admin Master TI por padrão; liberável em "Permissão de Usuários" pela chave `pagamentos-descontos` | Mesmo padrão de Pagamentos > Configurações | n - padrão do agente, a confirmar |
+| Ciclo de uma ordem | Ciclo de pagamento da `dataOrdem`: ordens de sexta a segunda são pagas na terça e as de terça a quinta, na sexta. O primeiro dia do ciclo é a sexta ou a terça | Regra de `periodoDoPagamento`; o dashboard já usa `dataOrdem`. Preparo e dashboard precisam da mesma identidade | n - padrão do agente, a confirmar |
+| Vigência | Início obrigatório e fim opcional (datas). O desconto vale num ciclo se início ≤ primeiro dia do ciclo e (fim vazio ou fim ≥ primeiro dia do ciclo) | Mesma regra do desconto atual do dashboard | n - padrão do agente, a confirmar |
+| Vários descontos no mesmo consórcio | Permitidos; cada percentual incide sobre o bruto e os descontos se somam; o resultado não depende da ordem | Judicial e 5% da Intersul coexistem | n - padrão do agente, a confirmar |
+| Arredondamento | Cada desconto percentual é calculado sobre o bruto total do consórcio no preparo e arredondado para centavos (meio para cima); depois é rateado entre os pagamentos por DESC-18 | Dashboard e preparo calculam sobre o mesmo total e chegam ao mesmo centavo (Goal 2) | n - padrão razoável |
 | Precisão dos valores | Percentual > 0 e < 100, até 2 casas decimais; valor em R$ > 0, até 2 casas | Casos reais (5%, judicial em R$) não pedem mais casas | n - padrão razoável |
 | Descritivo | Obrigatório, 1 a 200 caracteres após remover espaços das pontas | Igual ao limite de `nomeConsorcio` | n - padrão razoável |
-| Ciclo enviado ao banco | Um ciclo está enviado para o consórcio quando algum pagamento do consórcio nesse ciclo tem remessa enviada ao banco | Depois do envio, mudar o desconto não muda o que foi pago | y (assumido, sem objeção) |
-| Alterar ou encerrar | Cria uma nova versão; a anterior fica guardada no histórico. Nada é apagado | Rastreabilidade de quem mudou o quê | y (assumido, sem objeção) |
-| Pagamento já preparado quando o desconto muda | Mantém o valor; a mudança só vale depois de desfazer o preparo e preparar de novo | O preparo é o ponto em que o líquido é fixado | y (assumido, sem objeção) |
-| Pagamento descartado no preparo (cadastro incompleto) | A parte do desconto dele não conta como retirada; o preparo seguinte do ciclo retira o restante | Evita perder desconto em R$ (defeito 2 da v1) | y (assumido, sem objeção) |
-| Bloqueio por desconto ≥ bruto | Compara o que ainda falta retirar no ciclo (percentuais sobre o bruto deste preparo + R$ ainda não retirado) com o bruto deste preparo, por consórcio e ciclo | Com o R$ já retirado no ciclo, uma ordem atrasada só leva percentual e nunca é bloqueada (defeito 1 da v1) | n - padrão razoável |
+| Ciclo enviado ao banco | Um ciclo está enviado para o consórcio quando algum pagamento do consórcio nesse ciclo tem remessa enviada ao banco | Depois do envio, mudar o desconto não muda o que foi pago | n - padrão do agente, a confirmar |
+| Alterar ou encerrar | Cria uma nova versão; a anterior fica guardada no histórico. Nada é apagado | Rastreabilidade de quem mudou o quê | n - padrão do agente, a confirmar |
+| Pagamento já preparado quando o desconto muda | Mantém o valor; a mudança só vale depois de desfazer o preparo e preparar de novo | O preparo é o ponto em que o líquido é fixado | n - padrão do agente, a confirmar |
+| Pagamento descartado no preparo (cadastro incompleto) | A parte do desconto dele não conta como retirada; o preparo seguinte do ciclo retira o restante | Evita perder desconto em R$ (defeito 2 da v1) | n - padrão do agente, a confirmar |
+| Bloqueio por desconto ≥ bruto: base de comparação | **EM ABERTO - pergunta ao usuário.** Proposta: o que ainda falta retirar no ciclo (percentuais + R$ não retirado) contra o bruto deste preparo. Alternativa: contra o bruto do ciclo inteiro | Retido e Débito à parte entram na soma porque o arquivo não pode sair com valor zero ou negativo | n - aguardando decisão |
 | Valor efetivado da Intersul no retorno | Bruto menos os descontos "Retido" | O "Débito à parte" sai da conta pelo banco; o "Retido" não sai. Sem desconto gravado, vale a regra atual | n - padrão razoável |
+| Conciliação do extrato da Intersul | Usa o débito à parte gravado no pagamento; sem desconto gravado, mantém 5% do valor lançado | Hoje estima 5% do valor lançado (`extrato-conciliacao.utils.ts:100-103`); com um retido na Intersul o valor lançado deixa de ser o bruto e o casamento erra | n - padrão razoável |
+| Implantação | API e front sobem juntos; os 5% da Intersul são cadastrados como "Débito à parte" antes do primeiro preparo | Com DESC-26, um retido judicial sem os 5% cadastrados trava o "Valor BI" e a Intersul recebe a mais | n - padrão razoável |
 
-**Open questions:** none - tudo está resolvido ou registrado acima.
+**Open questions:** 1 - base de comparação do bloqueio (linha marcada EM ABERTO). As linhas "a confirmar" são padrões do agente que o usuário ainda não viu.
 
 ---
 
@@ -74,7 +76,7 @@ Descontos de consórcio, como os judiciais e os 5% da Intersul, não têm cadast
 7. IF o descritivo, sem os espaços das pontas, está vazio ou tem mais de 200 caracteres THEN the system SHALL responder 400 e não gravar. <!-- DESC-07 -->
 8. IF o fim é anterior ao início THEN the system SHALL responder 400 e não gravar. <!-- DESC-08 -->
 9. IF o efeito é "Débito à parte" e o consórcio não é Intersul THEN the system SHALL responder 400 e não gravar. <!-- DESC-09 -->
-10. IF o início cai num ciclo já enviado ao banco para o consórcio THEN the system SHALL responder 409 e não gravar. <!-- DESC-10 -->
+10. IF a vigência cobre um ciclo já enviado ao banco para o consórcio THEN the system SHALL responder 409 e não gravar. <!-- DESC-10 -->
 11. WHEN a tela Descontos é aberta THEN the system SHALL listar os descontos com consórcio, forma, valor, efeito, descritivo, vigência, autor e situação: "Programado" se o início é depois de hoje, "Encerrado" se o fim é antes de hoje, "Vigente" nos demais casos. <!-- DESC-11 -->
 12. The system SHALL aplicar no formulário as mesmas regras de DESC-04 a DESC-09 antes de enviar, mostrando a mensagem no campo. <!-- DESC-12 -->
 
@@ -121,6 +123,7 @@ Descontos de consórcio, como os judiciais e os 5% da Intersul, não têm cadast
 1. WHEN a Intersul tem bruto de R$ 100.000,00 e um desconto de 5% "Débito à parte" THEN the system SHALL gravar o pagamento com valor lançado de R$ 95.000,00. <!-- DESC-28 -->
 2. WHEN o retorno efetiva um pagamento da Intersul que recebeu desconto THEN the system SHALL registrar como valor efetivado o bruto menos os descontos "Retido" (bruto R$ 100.000,00, 5% débito à parte e R$ 1.000,00 retido: arquivo R$ 94.000,00, efetivado R$ 99.000,00). <!-- DESC-29 -->
 3. WHILE o pagamento da Intersul não recebeu desconto the system SHALL manter a regra atual do retorno (valor cheio ou valor lançado ÷ 0,95). <!-- DESC-30 -->
+4. WHEN a conciliação do extrato separa a parte da Intersul de um pagamento que recebeu desconto "Débito à parte" THEN the system SHALL usar o valor de débito à parte gravado no pagamento, e não 5% do valor lançado. <!-- DESC-47 -->
 
 **Independent Test**: preparar a Intersul com 5% débito à parte e R$ 1.000 retido, processar um retorno efetivado e ver R$ 99.000,00.
 
@@ -183,7 +186,6 @@ Descontos de consórcio, como os judiciais e os 5% da Intersul, não têm cadast
 - WHEN o consórcio não tem ordens no ciclo THEN the system SHALL não gerar pagamento nem consumir o desconto em R$ do ciclo. <!-- DESC-44 -->
 - WHEN uma ordem atrasada é preparada num ciclo cujo desconto em R$ já foi todo retirado THEN the system SHALL aplicar só os percentuais e não bloquear o consórcio. <!-- DESC-45 -->
 - WHEN `MOBI-Rio BUM` é preparado THEN the system SHALL aplicar os descontos cadastrados para MobiRio. <!-- DESC-46 -->
-- IF dois descontos do mesmo consórcio são gravados ao mesmo tempo THEN the system SHALL gravar os dois, cada um com sua versão.
 
 ### Dimensões implícitas
 
@@ -193,7 +195,7 @@ Descontos de consórcio, como os judiciais e os 5% da Intersul, não têm cadast
 | Falha e falha parcial | DESC-19, DESC-20, DESC-23, DESC-24 |
 | Idempotência e repetição | DESC-17, DESC-25; retorno repetido já não soma de novo (regra atual de `aplicarAcrescimoIntersul`) |
 | Acesso | DESC-01, DESC-02; edição de "Valor BI" bloqueada por DESC-26 |
-| Concorrência e ordem | Gravação concorrente de descontos: borda acima. Preparo concorrente do mesmo consórcio: N/A because o preparo já é serializado pelo fluxo atual e esta feature não o muda |
+| Concorrência e ordem | Gravação concorrente: N/A because cada desconto é uma linha própria e alterar cria versão nova, sem atualizar linha existente. Preparo concorrente do mesmo consórcio: N/A because o fluxo atual já o serializa e esta feature não o muda |
 | Ciclo de vida dos dados | Nada é apagado; versões no histórico (DESC-37, DESC-38); `desconto_grupo_pagamento` fica só para consulta |
 | Observabilidade | DESC-20 (motivo do bloqueio); auditoria de requisições existente cobre criar, alterar e encerrar; DESC-21 guarda o que foi aplicado |
 | Falha de dependência externa | DESC-23 (leitura do cadastro). BigQuery e banco: N/A because a feature não adiciona chamada externa nova |
@@ -251,8 +253,9 @@ Descontos de consórcio, como os judiciais e os 5% da Intersul, não têm cadast
 | DESC-44 | Edge Cases | Specify | Pending |
 | DESC-45 | Edge Cases | Specify | Pending |
 | DESC-46 | Edge Cases | Specify | Pending |
+| DESC-47 | P1: Intersul com débito à parte | Specify | Pending |
 
-**Coverage:** 46 total, 0 mapped to tasks, 46 unmapped ⚠️ (Tasks ainda não feitas)
+**Coverage:** 47 total, 0 mapped to tasks, 47 unmapped ⚠️ (Tasks ainda não feitas)
 
 ---
 
