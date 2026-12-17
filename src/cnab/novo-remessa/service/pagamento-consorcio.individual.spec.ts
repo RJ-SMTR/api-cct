@@ -33,7 +33,7 @@ describe('PagamentoConsorcioService: pagamento de um consórcio só', () => {
     await m.servico.prepararPagamentos(INICIO, FIM);
     expect(m.agrupado.prepararPagamentoAgrupados.mock.calls[0][4]).toHaveLength(9);
     expect(m.remessa.prepararRemessa.mock.calls[0][3]).not.toContain('Metrô');
-    expect(m.repo.consorciosAguardandoEnvio.mock.calls[0][0]).toEqual(['Metrô']);
+    expect(m.repo.consorciosAguardandoEnvio).not.toHaveBeenCalled();
   });
 
   it('o Metrô é preparado sozinho', async () => {
@@ -41,14 +41,24 @@ describe('PagamentoConsorcioService: pagamento de um consórcio só', () => {
     await m.servico.prepararPagamentos(INICIO, FIM, 'Metrô');
     expect(m.agrupado.prepararPagamentoAgrupados.mock.calls[0][4]).toEqual(['Metrô']);
     expect(m.remessa.prepararRemessa.mock.calls[0][3]).toEqual(['Metrô']);
-    expect(m.repo.consorciosAguardandoEnvio.mock.calls[0][0]).toHaveLength(9);
+    expect(m.remessa.prepararRemessa.mock.calls[0][8]).toBe('METRO');
   });
 
-  it('com o Metrô esperando envio, não prepara os demais', async () => {
-    const m = montar(['Metrô']);
-    await expect(m.servico.prepararPagamentos(INICIO, FIM)).rejects.toMatchObject({ status: 409 });
-    await expect(m.servico.prepararPagamentos(INICIO, FIM, 'VLT')).rejects.toMatchObject({ status: 409 });
-    expect(m.agrupado.prepararPagamentoAgrupados).not.toHaveBeenCalled();
+  it('o Metrô não é travado por consórcio esperando envio: o arquivo é outro', async () => {
+    const m = montar(['VLT']);
+    await m.servico.prepararPagamentos(INICIO, FIM, 'Metrô');
+    expect(m.remessa.prepararRemessa).toHaveBeenCalled();
+  });
+
+  it('gera o arquivo do Metrô separado do arquivo dos consórcios', async () => {
+    const m = montar();
+    Object.assign(m.remessa, { gerarCnabText: jest.fn().mockResolvedValue([]) });
+    await m.servico.gerarRemessa('Metrô');
+    await m.servico.gerarRemessa();
+    const chamadas = (m.remessa as any).gerarCnabText.mock.calls;
+    expect([chamadas[0][0], chamadas[0][3]]).toEqual(['METRO', ['Metrô']]);
+    expect(chamadas[1][0]).toBe('CONSORCIO');
+    expect(chamadas[1][3]).not.toContain('Metrô');
   });
 
   it('não prepara se outro consórcio espera envio, nem se o nome não existe', async () => {

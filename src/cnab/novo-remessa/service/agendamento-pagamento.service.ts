@@ -5,14 +5,16 @@ import { CustomLogger } from 'src/utils/custom-logger';
 import { parseFimDoDia, parseInicioDoDia } from 'src/utils/date-utils';
 import { DataSource } from 'typeorm';
 import { AgendamentoPagamentoDto } from '../dto/agendamento-pagamento.dto';
-import { PagamentoConsorcioService } from './pagamento-consorcio.service';
+import { METRO, PagamentoConsorcioService } from './pagamento-consorcio.service';
 import { PagamentoGuardadorService } from './pagamento-guardador.service';
 import { PagamentoModalService } from './pagamento-modal.service';
 import { VALOR_MAXIMO_DESCONTO_INDEVIDO_PADRAO } from './remessa.service';
 import {
   agoraEmBrasilia,
   AgendamentoParaExecutar,
+  DIAS_METRO,
   DIAS_PERMITIDOS,
+  periodoDoMetro,
   diaDaSemana,
   estaNaHora,
   periodoDoPagamento,
@@ -60,7 +62,7 @@ const erro = (mensagem: string, status = HttpStatus.UNPROCESSABLE_ENTITY) => new
 
 /**
  * Roda, no horário agendado, o preparo dos pagamentos (agrupar e preparar a remessa), com o período da terça ou
- * da sexta, e gera o arquivo. Conferir e enviar ao banco continuam manuais.
+ * da sexta (Metrô: todo dia útil), e gera o arquivo. Conferir e enviar ao banco continuam manuais.
  */
 @Injectable()
 export class AgendamentoPagamentoService {
@@ -93,6 +95,12 @@ export class AgendamentoPagamentoService {
     }));
   }
 
+  /** O Metrô é sempre diário (dias úteis); o horário pode ser mudado. */
+  private normalizar(dto: AgendamentoPagamentoDto): AgendamentoPagamentoDto {
+    if (dto.tipo !== 'metro') return dto;
+    return { ...dto, recorrente: true, diasSemana: [...DIAS_METRO], data: undefined };
+  }
+
   private validar(dto: AgendamentoPagamentoDto) {
     const agora = agoraEmBrasilia();
     let diasSemana: number[] | null = null;
@@ -100,7 +108,8 @@ export class AgendamentoPagamentoService {
 
     if (dto.recorrente) {
       diasSemana = [...new Set(dto.diasSemana ?? [])].sort();
-      if (diasSemana.length === 0 || diasSemana.some((d) => !DIAS_PERMITIDOS.includes(d))) {
+      const permitidos = dto.tipo === 'metro' ? DIAS_METRO : DIAS_PERMITIDOS;
+      if (diasSemana.length === 0 || diasSemana.some((d) => !permitidos.includes(d))) {
         throw erro('Escolha terça e/ou sexta: são os dias com período de pagamento definido.');
       }
     } else {
@@ -117,7 +126,8 @@ export class AgendamentoPagamentoService {
     return { diasSemana, data, descontar, valorDesconto };
   }
 
-  async criar(dto: AgendamentoPagamentoDto, usuarioId: number): Promise<AgendamentoPagamento[]> {
+  async criar(pedido: AgendamentoPagamentoDto, usuarioId: number): Promise<AgendamentoPagamento[]> {
+    const dto = this.normalizar(pedido);
     const { diasSemana, data, descontar, valorDesconto } = this.validar(dto);
     await this.dataSource.query(
       `INSERT INTO public.agendamento_pagamento (tipo, hora, recorrente, dias_semana, data_unica, criado_por, descontar_indevido, valor_desconto_indevido)
@@ -131,7 +141,8 @@ export class AgendamentoPagamentoService {
    * Muda um agendamento existente. O que já rodou hoje não roda de novo (uma execução por agendamento por dia),
    * e um agendamento único volta a ficar ativo, pois recebeu uma data que ainda vai chegar.
    */
-  async atualizar(id: number, dto: AgendamentoPagamentoDto): Promise<AgendamentoPagamento[]> {
+  async atualizar(id: number, pedido: AgendamentoPagamentoDto): Promise<AgendamentoPagamento[]> {
+    const dto = this.normalizar(pedido);
     const { diasSemana, data, descontar, valorDesconto } = this.validar(dto);
     const atualizados = await this.dataSource.query(
       `UPDATE public.agendamento_pagamento
@@ -210,7 +221,7 @@ export class AgendamentoPagamentoService {
 
     let reservadas = 0;
     for (const agendamento of candidatos.filter((c) => estaNaHora(c, agora))) {
-      const periodo = periodoDoPagamento(agora.data);
+      const periodo = agendamento.tipo === 'metro' ? periodoDoMetro(agora.data) : periodoDoPagamento(agora.data);
       // A restrição única (agendamento, dia) garante uma execução por dia, mesmo com mais de uma instância.
       const reserva = await this.dataSource.query(
         `INSERT INTO public.execucao_agendamento_pagamento (agendamento_id, tipo, data_execucao, data_pagamento, periodo_inicio, periodo_fim, status, mensagem)
@@ -259,7 +270,9 @@ export class AgendamentoPagamentoService {
     const inicio = parseInicioDoDia(periodo.dataInicio);
     const fim = parseFimDoDia(periodo.dataFim);
 
-    if (tipo === 'consorcios') {
+    if (tipo === 'metro') {
+      await this.consorcios.prepararPagamentos(inicio, fim, METRO);
+    } else if (tipo === 'consorcios') {
       await this.consorcios.prepararPagamentos(inicio, fim);
     } else if (tipo === 'guardadores') {
       await this.guardadores.prepararPagamentos(inicio, fim, {
@@ -279,7 +292,9 @@ export class AgendamentoPagamentoService {
   private async gerarArquivo(tipo: TipoAgendamento): Promise<{ status: 'preparado' | 'gerado'; mensagem: string | null }> {
     try {
       const arquivos =
-        tipo === 'consorcios'
+        tipo === 'metro'
+          ? await this.consorcios.gerarRemessa(METRO)
+          : tipo === 'consorcios'
           ? await this.consorcios.gerarRemessa()
           : tipo === 'guardadores'
           ? await this.guardadores.gerarRemessa()

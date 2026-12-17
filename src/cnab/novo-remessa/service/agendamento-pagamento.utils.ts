@@ -1,11 +1,13 @@
 import { getDateWithTimezone } from 'src/utils/date-utils';
 
-export const TIPOS_AGENDAMENTO = ['consorcios', 'modais', 'gratuidade', 'guardadores'] as const;
+export const TIPOS_AGENDAMENTO = ['consorcios', 'modais', 'gratuidade', 'guardadores', 'metro'] as const;
 export type TipoAgendamento = (typeof TIPOS_AGENDAMENTO)[number];
 
 export const TERCA = 2;
 export const SEXTA = 5;
 export const DIAS_PERMITIDOS = [TERCA, SEXTA];
+/** O Metrô é pago todo dia útil. */
+export const DIAS_METRO = [1, 2, 3, 4, 5];
 
 /** Depois deste prazo sem execução a tarefa do dia é perdida (ex.: API fora do ar no horário). */
 export const TOLERANCIA_MINUTOS = 120;
@@ -46,6 +48,14 @@ export function periodoDoPagamento(dataExecucao: string): { dataInicio: string; 
     return { dataInicio: paraIso(terca), dataFim: paraIso(terca + 2 * DIA_MS) };
   }
   return null;
+}
+
+/** Metrô: na segunda paga sábado, domingo e segunda; de terça a sexta, o próprio dia. */
+export function periodoDoMetro(dataExecucao: string): { dataInicio: string; dataFim: string } | null {
+  const dia = diaDaSemana(dataExecucao);
+  if (!DIAS_METRO.includes(dia)) return null;
+  const inicio = dia === 1 ? paraIso(deIso(dataExecucao) - 2 * DIA_MS) : dataExecucao;
+  return { dataInicio: inicio, dataFim: dataExecucao };
 }
 
 export interface AgendamentoParaExecutar {

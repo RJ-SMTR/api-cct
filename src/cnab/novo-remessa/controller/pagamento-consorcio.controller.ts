@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Request, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, Request, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Roles } from 'src/roles/roles.decorator';
@@ -11,7 +11,7 @@ import { parseFimDoDia, parseInicioDoDia } from 'src/utils/date-utils';
 import { PagamentoConsorcioService } from '../service/pagamento-consorcio.service';
 import { PagamentoConsorcioPrepararDto } from '../dto/pagamento-consorcio-preparar.dto';
 import { PagamentoConsorcioValorBiDto } from '../dto/pagamento-consorcio-valor-bi.dto';
-import { PagamentoConsorcioEnviarBancoDto } from '../dto/pagamento-consorcio-enviar-banco.dto';
+import { PagamentoConsorcioArquivoDto, PagamentoConsorcioEnviarArquivoDto } from '../dto/pagamento-consorcio-arquivo.dto';
 
 @ApiTags('PagamentoConsorcio')
 @Controller({
@@ -67,8 +67,8 @@ export class PagamentoConsorcioController {
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @ApiBearerAuth()
   @HttpCode(HttpStatus.OK)
-  async limparPreparo() {
-    return this.pagamentoConsorcioService.limparPreparoAtual();
+  async limparPreparo(@Query('consorcio') consorcio?: string) {
+    return this.pagamentoConsorcioService.limparPreparoAtual(consorcio);
   }
 
   @Get('preparados')
@@ -85,8 +85,8 @@ export class PagamentoConsorcioController {
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @ApiBearerAuth()
   @HttpCode(HttpStatus.OK)
-  async gerarRemessa() {
-    return this.pagamentoConsorcioService.gerarRemessa();
+  async gerarRemessa(@Body() dto: PagamentoConsorcioArquivoDto) {
+    return this.pagamentoConsorcioService.gerarRemessa(dto?.consorcio);
   }
 
   @Post('enviar-banco')
@@ -94,7 +94,7 @@ export class PagamentoConsorcioController {
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @ApiBearerAuth()
   @HttpCode(HttpStatus.OK)
-  async enviarBanco(@Request() request: IRequest, @Body() dto: PagamentoConsorcioEnviarBancoDto) {
-    return this.pagamentoConsorcioService.enviarParaBanco(dto.senha, request.user.id);
+  async enviarBanco(@Request() request: IRequest, @Body() dto: PagamentoConsorcioEnviarArquivoDto) {
+    return this.pagamentoConsorcioService.enviarParaBanco(dto.senha, request.user.id, dto.consorcio);
   }
 }

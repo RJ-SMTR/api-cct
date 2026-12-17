@@ -11,6 +11,8 @@ export enum HeaderName{
   GUARDADOR = 'GUARDADOR',
   VLT = 'VLT',
   GRATUIDADE = 'GRATUIDADE',
+  /** Arquivo próprio do Metrô (pago todo dia útil): nunca se mistura com o dos consórcios. */
+  METRO = 'METRO',
   /** Arquivo próprio das pendências de gratuidade: nunca se mistura com a gratuidade normal. */
   GRATUIDADE_PENDENTE = 'GRATUIDADE_PENDENTE',
 }
