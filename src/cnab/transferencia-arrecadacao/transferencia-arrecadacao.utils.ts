@@ -59,3 +59,55 @@ export function valorRotativoCentavos(linhas: LinhaGuardador[]): number {
   }
   return total;
 }
+
+/** Amounts of one account in one cycle, in cents. `jaTransferido` counts parcels in enviando/enviado/efetivado. */
+export interface ValoresCiclo {
+  cicloInicio: string;
+  necessario: number;
+  jaTransferido: number;
+}
+
+export interface Parcela {
+  cicloInicioOrigem: string;
+  centavos: number;
+}
+
+export interface ContaCalculada {
+  necessario: number;
+  jaTransferido: number;
+  /** Positive differences of earlier, already paid cycles (ARR-50), newest first. */
+  pendencia: { cicloInicio: string; centavos: number }[];
+  pendenciaTotal: number;
+  aTransferir: number;
+  /** Shown only; never offsets anything (ARR-46). */
+  excedente: number;
+  /** One per origin cycle; they add up to `aTransferir` (ARR-51). */
+  parcelas: Parcela[];
+}
+
+/**
+ * What one account must receive (ARR-09): the cycle's own shortfall plus the shortfalls carried from earlier cycles.
+ * `anteriores` must already be the eligible earlier cycles (payment date before today, from the first cycle with a
+ * transfer, at most `LIMITE_CICLOS_ANTERIORES`).
+ */
+export function calcularConta(args: { ciclo: ValoresCiclo; anteriores: ValoresCiclo[] }): ContaCalculada {
+  const { ciclo, anteriores } = args;
+  const faltaDoCiclo = Math.max(0, ciclo.necessario - ciclo.jaTransferido);
+  const pendencia = anteriores
+    .map((anterior) => ({ cicloInicio: anterior.cicloInicio, centavos: Math.max(0, anterior.necessario - anterior.jaTransferido) }))
+    .filter((p) => p.centavos > 0);
+  const pendenciaTotal = pendencia.reduce((soma, p) => soma + p.centavos, 0);
+  const parcelas: Parcela[] = [
+    { cicloInicioOrigem: ciclo.cicloInicio, centavos: faltaDoCiclo },
+    ...pendencia.map((p) => ({ cicloInicioOrigem: p.cicloInicio, centavos: p.centavos })),
+  ].filter((p) => p.centavos > 0);
+  return {
+    necessario: ciclo.necessario,
+    jaTransferido: ciclo.jaTransferido,
+    pendencia,
+    pendenciaTotal,
+    aTransferir: faltaDoCiclo + pendenciaTotal,
+    excedente: Math.max(0, ciclo.jaTransferido - ciclo.necessario),
+    parcelas,
+  };
+}

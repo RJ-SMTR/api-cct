@@ -1,4 +1,4 @@
-import { ciclosAnteriores, cicloParaPreparoAutomatico, valorRotativoCentavos } from './transferencia-arrecadacao.utils';
+import { calcularConta, ciclosAnteriores, cicloParaPreparoAutomatico, valorRotativoCentavos } from './transferencia-arrecadacao.utils';
 
 describe('transferencia-arrecadacao.utils', () => {
   describe('cicloParaPreparoAutomatico (ARR-13)', () => {
@@ -84,6 +84,71 @@ describe('transferencia-arrecadacao.utils', () => {
 
     it('returns 0 for no rows', () => {
       expect(valorRotativoCentavos([])).toBe(0);
+    });
+  });
+
+  describe('calcularConta (ARR-09, ARR-46, ARR-50, ARR-51, ARR-52)', () => {
+    const atual = (necessario: number, jaTransferido: number) => ({ cicloInicio: '2026-12-04', necessario, jaTransferido });
+    const anterior = (cicloInicio: string, necessario: number, jaTransferido: number) => ({ cicloInicio, necessario, jaTransferido });
+
+    it('ARR-50 example: R$ 1.000,00 needed and R$ 900,00 sent in the previous cycle carry R$ 100,00 into this one', () => {
+      const r = calcularConta({ ciclo: atual(0, 0), anteriores: [anterior('2026-12-01', 100000, 90000)] });
+      expect(r.pendencia).toEqual([{ cicloInicio: '2026-12-01', centavos: 10000 }]);
+      expect(r.pendenciaTotal).toBe(10000);
+      expect(r.aTransferir).toBe(10000);
+      expect(r.parcelas).toEqual([{ cicloInicioOrigem: '2026-12-01', centavos: 10000 }]);
+    });
+
+    it('first transfer of a cycle: to transfer = needed, one parcel for the cycle itself', () => {
+      const r = calcularConta({ ciclo: atual(123456, 0), anteriores: [] });
+      expect(r.aTransferir).toBe(123456);
+      expect(r.excedente).toBe(0);
+      expect(r.parcelas).toEqual([{ cicloInicioOrigem: '2026-12-04', centavos: 123456 }]);
+    });
+
+    it('complement: only the difference over what was already sent (ARR-09, ARR-45)', () => {
+      const r = calcularConta({ ciclo: atual(150000, 100000), anteriores: [] });
+      expect(r.aTransferir).toBe(50000);
+      expect(r.parcelas).toEqual([{ cicloInicioOrigem: '2026-12-04', centavos: 50000 }]);
+    });
+
+    it('adds the cycle difference and each carried difference, one parcel per origin cycle (ARR-51)', () => {
+      const r = calcularConta({
+        ciclo: atual(50000, 0),
+        anteriores: [anterior('2026-12-01', 30000, 20000), anterior('2026-11-27', 7000, 2000)],
+      });
+      expect(r.aTransferir).toBe(50000 + 10000 + 5000);
+      expect(r.parcelas).toEqual([
+        { cicloInicioOrigem: '2026-12-04', centavos: 50000 },
+        { cicloInicioOrigem: '2026-12-01', centavos: 10000 },
+        { cicloInicioOrigem: '2026-11-27', centavos: 5000 },
+      ]);
+      expect(r.parcelas.reduce((soma, p) => soma + p.centavos, 0)).toBe(r.aTransferir);
+    });
+
+    it('an excess is shown but never offsets the cycle or the carried differences (ARR-46)', () => {
+      const r = calcularConta({ ciclo: atual(100000, 130000), anteriores: [anterior('2026-12-01', 30000, 20000)] });
+      expect(r.excedente).toBe(30000);
+      expect(r.aTransferir).toBe(10000);
+      expect(r.parcelas).toEqual([{ cicloInicioOrigem: '2026-12-01', centavos: 10000 }]);
+    });
+
+    it('previous cycles with an excess or fully sent carry nothing', () => {
+      const r = calcularConta({
+        ciclo: atual(0, 0),
+        anteriores: [anterior('2026-12-01', 30000, 40000), anterior('2026-11-27', 5000, 5000)],
+      });
+      expect(r.pendencia).toEqual([]);
+      expect(r.pendenciaTotal).toBe(0);
+      expect(r.aTransferir).toBe(0);
+      expect(r.parcelas).toEqual([]);
+    });
+
+    it('a fully sent cycle with nothing pending has nothing to transfer and no zero-cent parcel', () => {
+      const r = calcularConta({ ciclo: atual(80000, 80000), anteriores: [] });
+      expect(r.aTransferir).toBe(0);
+      expect(r.excedente).toBe(0);
+      expect(r.parcelas).toEqual([]);
     });
   });
 });
