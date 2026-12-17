@@ -50,7 +50,7 @@ describe('PagamentoConsorcioService: pagamento de um consórcio só', () => {
     expect(m.remessa.prepararRemessa).toHaveBeenCalled();
   });
 
-  it('gera o arquivo do Metrô separado do arquivo dos consórcios', async () => {
+  it('METRO-14 gera o arquivo do Metrô separado do arquivo dos consórcios', async () => {
     const m = montar();
     Object.assign(m.remessa, { gerarCnabText: jest.fn().mockResolvedValue([]) });
     await m.servico.gerarRemessa('Metrô');

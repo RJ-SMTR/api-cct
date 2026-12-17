@@ -2,7 +2,7 @@ import { BigqueryOrdemPagamentoRepository } from 'src/bigquery/repositories/bigq
 import { CONSORCIOS_E_MODAIS_SINCRONIZADOS } from './ordem-pagamento.service';
 
 describe('Sincronismo de ordens: Metrô', () => {
-  it('é buscado no BigQuery junto com os demais, por operadora com CNPJ e com CPF', async () => {
+  it('METRO-03 é buscado no BigQuery junto com os demais, por operadora com CNPJ e com CPF', async () => {
     const query = jest.fn().mockResolvedValue([]);
     const repo = new BigqueryOrdemPagamentoRepository({ query } as any);
     await repo.findMany({ startDate: new Date('2026-12-11'), endDate: new Date('2026-12-14'), consorcioName: CONSORCIOS_E_MODAIS_SINCRONIZADOS });
