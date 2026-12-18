@@ -22,9 +22,17 @@ _Avoid_: OrdemPgto, bqOrdem, BqOrdemPgto (nomes do diagrama e de comentários)
 Passo que copia ordens e transações do BigQuery para o Postgres e associa cada transação a uma ordem. Roda pelo job `sincronizarEAgruparOrdensPagamento`.
 _Avoid_: sync, importação
 
+**Conta Arrecadação**:
+Conta pagadora onde entra o dinheiro das passagens. A cada ciclo ela transfere para Bilhetagem e Rotativo o que essas contas vão pagar (ADR 0026). No código é o `Pagador` com `chave = 'arrecadacao'`; enquanto a conta gravada for só zeros, nada é preparado nem enviado.
+_Avoid_: conta de receita, conta principal
+
 **Consórcio**:
 Empresa concessionária que recebe pagamento em conjunto pelas linhas que opera. Lista atual em `CronJobsService.CONSORCIOS`: VLT, Intersul, Transcarioca, Internorte, MobiRio, Santa Cruz, MOBI-Rio BUM, TUSE e GTU.
 _Avoid_: empresa (usado só no nome do job `generateRemessaEmpresa`)
+
+**Desconto de consórcio**:
+Valor, percentual ou em R$, tirado do pagamento de um consórcio no preparo da remessa (ADR 0025). `retido` não é pago e fica na conta; `debito_a_parte` sai da remessa, mas o banco o debita da conta separadamente (só a Intersul).
+_Avoid_: pagamento indevido (abatimento do saldo do favorecido, outro fluxo)
 
 **Entidade**:
 Organização à qual pertence cada permissionário que não é de um consórcio. Hoje: STPC, STPL e TEC (`CronJobsService.MODAIS`).
@@ -258,6 +266,8 @@ Detalhes em ADR 0024 (2026-12-10). Nada no banco liga `extrato_detalhe_e` a `det
 - **Pagamento único** (`pagamentoUnico`): usa o pagador `CETT`, pula o agrupamento em `geradorRemessaExec` e seleciona as ordens por `getOrdensUnicas`.
 - **Agrupamento de ordens.** Agrupa por favorecido e `TransacaoAgrupado`; a data da ordem do BigQuery é ignorada e usa-se o dia de pagamento (ou da tentativa); o valor é somado (diagrama `cct dados conceitual`). Serve para não repetir no extrato as inúmeras transações dos vanzeiros.
 - **Sincronismo de transações com ordens.** Cada transação é associada à primeira ordem: ordem de D1, depois D2, depois D3 a D6; havendo duplicidade, vale a criada mais recentemente (`ItemTransacao.id` maior); ordens canceladas (status 5) são ignoradas (`docs/bilhetagem/sincronismo`).
+- **Desconto de consórcio** (ADR 0025, 2026-12-16). `PagamentoConsorcioService.prepararPagamentos` grava o pagamento já líquido: `valorLancamento` é o bruto menos todos os descontos, `valorRealEfetivado` é o bruto menos os retidos, e `desconto_consorcio_aplicado` guarda quanto cada um retirou. O desconto em R$ sai uma vez por ciclo; cada preparo retira só o que falta dele. Se os descontos de um ciclo alcançam as ordens desse ciclo, ficam limitados a elas e o resto do pagamento é pago, com aviso; só um pagamento que ficaria zerado deixa o consórcio fora da remessa. Com os 5% da Intersul cadastrados como `debito_a_parte`, não se edita mais o Valor BI para 95%.
+- **Transferência Arrecadação** (ADR 0026, 2026-12-17). Valor a transferir = necessário do ciclo − já transferido + pendência dos 8 ciclos anteriores. Situações: `aguardandoAprovacao`, `cancelado`, `enviando`, `enviado`, `erroEnvio`, `efetivado`, `rejeitado`; `enviando`, `enviado` e `efetivado` contam como já transferido. O job só prepara; enviar exige aprovação de Admin Master ou Admin Master TI, que recalcula e cancela o preparo se o valor mudou. O retorno trata as linhas de transferência antes do casamento por CPF/CNPJ e não as liga a favorecidos.
 - **Pagamento indevido.** Ao surgir nova ordem, o valor primeiro é abatido do saldo em `pagamento_indevido`; só o que sobrar sai dos fundos da Prefeitura; o favorecido vê a mensagem "T1 - Pagamento indevido" (`docs/bilhetagem/pagamentos-indevidos`; a remessa consulta o saldo por nome do favorecido em `PagamentoIndevidoService.findByNome`).
 - **Retorno e extrato** são lidos do SFTP a cada 30 minutos (`*/30 * * * *`). O retorno é casado com o `DetalheA` pelo CPF/CNPJ do `DetalheB` e pelo valor do lançamento, e não por id. Pelos comentários do código, não devem rodar enquanto a remessa é gerada.
 
@@ -272,6 +282,7 @@ Decisões de 2026-12-03 (Rayanne), validadas no banco local restaurado do dump d
 - **Data de pagamento vem da OPA.** Usa a data mais frequente em `ordem_pagamento_agrupado.dataPagamento` das OPAs da Bilhetagem das ordens do ciclo; os modais são agrupados ao longo do ciclo, então ela existe desde o primeiro dia. Só sem nenhuma OPA usa a data de `calcularPeriodoPagamento`, como "prevista". Motivo: em feriado elas diferem. O ciclo de 17 a 19/11/2026 seria pago na sexta 20/11 (Consciência Negra) e foi gravado para a segunda 23/11, e a terça 24/11 manteve o próprio ciclo.
 - **Qual pagamento mostrar por padrão:** o primeiro ainda pendente entre o ciclo anterior e o atual. O do ciclo anterior vale se a data de pagamento dele é depois de hoje, ou é hoje e nenhuma OPA dele foi enviada ao banco (`statusRemessa` ≥ 1). Sem isso, em 21 e 22/11/2026 a tela mostraria o pagamento de 24/11 e esconderia o de 23/11. "Hoje" é a data de Brasília.
 - **O remetido pode ser menor que a previsão.** Em 17/11/2026 a remessa da Bilhetagem saiu 1,8% abaixo das OPAs, só em Santa Cruz, Internorte e Transcarioca (abatimentos). Nenhuma pendência de outro ciclo entrou nos pagamentos de 10, 13 e 17/11.
+- **Descontos dos consórcios** (ADR 0025): mesmo cálculo do preparo, só para consulta. Ordens já preparadas usam o que foi aplicado; as demais, o cadastro atual. O necessário na conta abate só os `retido`.
 - **Nunca houve rejeição por saldo insuficiente** (`HF`) em nenhuma conta; as rejeições são `02`, `AL`, `HO`, `AM` e `AR`.
 
 ### Lançamento financeiro

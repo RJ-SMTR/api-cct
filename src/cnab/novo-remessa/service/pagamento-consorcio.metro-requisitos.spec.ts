@@ -10,14 +10,15 @@ const agendamento = { id: 1, tipo: 'metro', hora: '11:00', recorrente: true, dia
 
 function consorcioService(senhaDoUsuario = 'certa') {
   const remessa = {
-    prepararRemessa: jest.fn(),
+    prepararRemessa: jest.fn().mockResolvedValue(new Map()),
     gerarCnabText: jest.fn().mockResolvedValue([{ name: 'metro.rem' }]),
     enviarRemessa: jest.fn(),
   };
   const repo = { sincronizarTipoContaHistorico: jest.fn().mockResolvedValue(0), listarPreparados: jest.fn().mockResolvedValue([]) };
-  const agrupado = { prepararPagamentoAgrupados: jest.fn() };
+  const agrupado = { prepararPagamentoAgrupados: jest.fn(), getOrdens: jest.fn().mockResolvedValue([]) };
+  const descontos = { vigentes: jest.fn().mockResolvedValue([]), parcelasPorCiclo: jest.fn().mockResolvedValue([]), aplicadosNoCiclo: jest.fn(), gravarAplicados: jest.fn() };
   const users = { findOne: jest.fn().mockResolvedValue({ password: bcrypt.hashSync(senhaDoUsuario, 4) }) };
-  const servico = new PagamentoConsorcioService(remessa as any, {} as any, repo as any, users as any, agrupado as any);
+  const servico = new PagamentoConsorcioService(remessa as any, {} as any, repo as any, users as any, agrupado as any, descontos as any);
   return { servico, remessa, agrupado };
 }
 

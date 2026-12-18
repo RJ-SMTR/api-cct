@@ -41,16 +41,16 @@ A remessa é disparada **manualmente** (TD-9): no dia de pagamento, alguém colo
 - **Dados:** `OrdemPagamentoAgrupado` e `OrdemPagamentoAgrupadoHistorico`.
 
 ### 3. Gatilho da remessa (manual)
-Métodos de `CronJobsService` em `src/cron-jobs/cron-jobs.service.ts`, todos terminando em `geradorRemessaExec`:
+Métodos de `CronJobsService` em `src/cron-jobs/cron-jobs.service.ts`; os de modais e guardadores terminam em `geradorRemessaExec`:
 
 | Método | Escopo | Período | Observações (estado da `main`) |
 | --- | --- | --- | --- |
 | `remessaModalExec(pagamentoUnico?)` | STPC, STPL, TEC (`HeaderName.MODAL`) | hoje até hoje | a restrição a terça/sexta está comentada; `limparAgrupamentos` está comentado |
 | `remessaGuardadorExec(pagamentoUnico?)` | guardadores (`HeaderName.GUARDADOR`), sem lista de consórcios | hoje até hoje | **executa** `limparAgrupamentos` do dia antes de gerar |
-| `remessaConsorciosExec(pagamentoUnico?)` | `CronJobsService.CONSORCIOS` (`HeaderName.CONSORCIO`) | só roda na terça ou na sexta; terça: 4 dias atrás até ontem; sexta: 3 dias atrás até ontem | `limparAgrupamentos` está comentado |
+| `remessaConsorciosExec()` | `CronJobsService.CONSORCIOS` (`HeaderName.CONSORCIO`) | só roda na terça ou na sexta; terça: 4 dias atrás até ontem; sexta: 3 dias atrás até ontem | prepara por `PagamentoConsorcioService`, com os descontos; `limparAgrupamentos` está comentado |
 | `remessaPendenteExec` | pendentes de um intervalo e, opcionalmente, de operadoras | informado na chamada | exposto por `GET .../financial-movement` em `src/pendentes/pagamento-pendente.controller.ts` |
 
-- `geradorRemessaExec` agrupa por consórcio com `prepararPagamentoAgrupados` (pagador `contaBilhetagem`), exceto quando `pagamentoUnico` é verdadeiro, caso em que o agrupamento é pulado (a chamada está comentada); com a lista de consórcios vazia (guardadores) agrupa com `contaRotativo`. Depois: `prepararRemessa` → `gerarCnabText` → `enviarRemessa`.
+- `geradorRemessaExec` (modais e guardadores) agrupa por consórcio com `prepararPagamentoAgrupados` (pagador `contaBilhetagem`), exceto quando `pagamentoUnico` é verdadeiro, caso em que o agrupamento é pulado (a chamada está comentada); com a lista de consórcios vazia (guardadores) agrupa com `contaRotativo`. Depois: `prepararRemessa` → `gerarCnabText` → `enviarRemessa`.
 - `limparAgrupamentos` (quando ativo) apaga histórico, vínculos e agrupamentos do intervalo antes de recriá-los.
 - Confirme no código quais chamadas estão comentadas antes de disparar qualquer uma.
 
@@ -58,6 +58,7 @@ Métodos de `CronJobsService` em `src/cron-jobs/cron-jobs.service.ts`, todos ter
 - **Método:** `RemessaService.prepararRemessa` (`src/cnab/novo-remessa/service/remessa.service.ts`).
 - **Seleção das ordens:** `pagamentoUnico` → `getOrdensUnicas`; pendentes → `getOrdensPendentes`; senão `getOrdens`. Para guardadores usa `getOrdemPagamentoGuardador`.
 - Cria `HeaderArquivo` (reaproveita um existente em `remessaGerado`; senão pega o próximo NSA em `SettingsService.getNextNSA`), `HeaderLote` (crédito em conta corrente para o banco 104; TED, forma de lançamento `41`, nos demais) e, por `gerarDetalheAB`, `DetalheA` e `DetalheB`. Cada ordem preparada passa a `StatusRemessaEnum.PreparadoParaEnvio`. NSR de TED e de conta corrente são contados separadamente.
+- Consórcios são preparados por `PagamentoConsorcioService.prepararPagamentos`, que calcula os descontos de Pagamentos > Descontos e entrega a `prepararRemessa` os valores já líquidos ([ADR 0025](adr/0025-desconto-por-consorcio-na-remessa.md)).
 - Abate pagamento indevido do favorecido (`pagamentoIndevidoService.findByNome`). Favorecido sem `bankCode` não entra na remessa.
 
 ### 5. Texto CNAB 240
