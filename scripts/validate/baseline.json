@@ -54,6 +54,7 @@
     "src/cnab/service/extrato/extrato-conciliacao.service.spec.ts",
     "src/cnab/service/extrato/extrato-conciliacao.utils.spec.ts",
     "src/cnab/service/extrato/extrato-dashboard.utils.spec.ts",
+    "src/cnab/transferencia-arrecadacao/transferencia-aprovacao.service.spec.ts",
     "src/cnab/transferencia-arrecadacao/transferencia-arrecadacao.utils.spec.ts",
     "src/cnab/transferencia-arrecadacao/transferencia-calculo.service.spec.ts",
     "src/cnab/transferencia-arrecadacao/transferencia-cnab.utils.spec.ts",
