@@ -63,6 +63,15 @@ export interface OpcoesDescontoIndevido {
   valorMaximo?: number;
 }
 
+/**
+ * Valores, em R$, de um pagamento já calculados por quem prepara (descontos por consórcio). `lancamento` vai no arquivo;
+ * `efetivado` é o que o pagamento vale depois de efetivado (na Intersul, o lançamento mais o débito à parte).
+ */
+export interface ValoresPagamento {
+  lancamento: number;
+  efetivado: number;
+}
+
 @Injectable()
 export class RemessaService {
   private logger = new CustomLogger(RemessaService.name, { timestamp: true });
@@ -81,7 +90,7 @@ export class RemessaService {
   ) { }
 
   //PREPARA DADOS AGRUPADOS SALVANDO NAS TABELAS CNAB
-  public async prepararRemessa(dataInicio: Date, dataFim: Date, dataPgto?: Date, consorcio?: string[], pagamentoUnico?: boolean, isPendente?: boolean, idsFavorecidos?: string[], gratuidade = false, headerNameOverride?: HeaderName, opcoesIndevido?: OpcoesDescontoIndevido) {
+  public async prepararRemessa(dataInicio: Date, dataFim: Date, dataPgto?: Date, consorcio?: string[], pagamentoUnico?: boolean, isPendente?: boolean, idsFavorecidos?: string[], gratuidade = false, headerNameOverride?: HeaderName, opcoesIndevido?: OpcoesDescontoIndevido, valoresPorAgrupamento?: Map<number, ValoresPagamento>) {
     const descontarIndevido = opcoesIndevido?.descontar ?? DESCONTAR_PAGAMENTO_INDEVIDO;
     const valorMaximoIndevido = opcoesIndevido?.valorMaximo ?? VALOR_MAXIMO_DESCONTO_INDEVIDO_PADRAO;
     let ordens;
@@ -135,6 +144,11 @@ export class RemessaService {
         const indevidosDoPreparo = new Map<string, Promise<any>>();
 
         const resolverOrdem = async (i: number) => {
+          // Quem prepara calculou os descontos: um agrupamento sem cálculo não pode sair pelo valor bruto.
+          if (valoresPorAgrupamento && !valoresPorAgrupamento.has(Number(ordens[i].id))) {
+            descartar(ordens[i].id, 'os descontos do agrupamento não foram calculados');
+            return;
+          }
           let parentOp = (ordens[i].ordemPagamentoAgrupadoId === null);
           let op;
           let opaChild;
@@ -254,7 +268,7 @@ export class RemessaService {
 
           if (headerLote) {
             if (headerLote.formaLancamento === Cnab104FormaLancamento.TED) {
-              detB = await this.gerarDetalheAB(headerLote, opa, nsrTed, indevido ? indevido[0] : indevido, pagamentoUnico, numeroDocumentoRef, valorMaximoIndevido);
+              detB = await this.gerarDetalheAB(headerLote, opa, nsrTed, indevido ? indevido[0] : indevido, pagamentoUnico, numeroDocumentoRef, valorMaximoIndevido, valoresPorAgrupamento?.get(Number(ordens[i].id)));
               if (detB === null) {
                 descartar(ordens[i].id, `favorecido ${user.id}: o detalhe B não foi gravado`);
               }
@@ -264,7 +278,7 @@ export class RemessaService {
                 nsrTed = detB.nsr + 1;
               }
             } else if (headerLote.formaLancamento === Cnab104FormaLancamento.CreditoContaPoupanca) {
-              detB = await this.gerarDetalheAB(headerLote, opa, nsrPoupanca, indevido ? indevido[0] : indevido, pagamentoUnico, numeroDocumentoRef, valorMaximoIndevido);
+              detB = await this.gerarDetalheAB(headerLote, opa, nsrPoupanca, indevido ? indevido[0] : indevido, pagamentoUnico, numeroDocumentoRef, valorMaximoIndevido, valoresPorAgrupamento?.get(Number(ordens[i].id)));
               if (detB === null) {
                 descartar(ordens[i].id, `favorecido ${user.id}: o detalhe B não foi gravado`);
               }
@@ -274,7 +288,7 @@ export class RemessaService {
                 nsrPoupanca = detB.nsr + 1;
               }
             } else {
-              detB = await this.gerarDetalheAB(headerLote, opa, nsrCC, indevido ? indevido[0] : indevido, pagamentoUnico, numeroDocumentoRef, valorMaximoIndevido);
+              detB = await this.gerarDetalheAB(headerLote, opa, nsrCC, indevido ? indevido[0] : indevido, pagamentoUnico, numeroDocumentoRef, valorMaximoIndevido, valoresPorAgrupamento?.get(Number(ordens[i].id)));
               if (detB === null) {
                 descartar(ordens[i].id, `favorecido ${user.id}: o detalhe B não foi gravado`);
               }
@@ -484,7 +498,7 @@ export class RemessaService {
   }
 
   private async gerarDetalheAB(headerLote: HeaderLote, ordem: OrdemPagamentoAgrupado, nsr: number,
-    indevido?: PagamentoIndevidoDTO, pagamentoUnico?: boolean, numeroDocumentoRef?: { value: number }, valorMaximoIndevido = VALOR_MAXIMO_DESCONTO_INDEVIDO_PADRAO) {
+    indevido?: PagamentoIndevidoDTO, pagamentoUnico?: boolean, numeroDocumentoRef?: { value: number }, valorMaximoIndevido = VALOR_MAXIMO_DESCONTO_INDEVIDO_PADRAO, valores?: ValoresPagamento) {
     let ultimoHistorico;
     if (pagamentoUnico) {
       ultimoHistorico = await this.ordemPagamentoAgrupadoService.getHistoricoUnico(ordem.id);
@@ -505,6 +519,12 @@ export class RemessaService {
       detalheADTO.valorRealEfetivado = detalheA[0].valorLancamento;
     } else if (numeroDocumentoRef) {
       numeroDocumentoRef.value += 1;
+    }
+
+    if (valores) {
+      // Também no preparo refeito: o DetalheA antigo pode ter sido gravado com outros descontos.
+      detalheADTO.valorLancamento = valores.lancamento;
+      detalheADTO.valorRealEfetivado = valores.efetivado;
     }
 
     if (indevido && detalheA.length > 0) {

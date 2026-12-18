@@ -76,7 +76,7 @@ suite('RetornoService (integração - banco real)', () => {
     const histRepo = new OrdemPagamentoAgrupadoHistoricoRepository(fakeHistTypeormRepo as any, ds);
     opaService = new OrdemPagamentoAgrupadoService(undefined as any, undefined as any, undefined as any, histRepo, undefined as any);
     const detalheAService = new DetalheAService(new DetalheARepository(undefined as any, ds), undefined as any, undefined as any, undefined as any);
-    retornoService = new RetornoService(opaService, detalheAService, { moveToBackup: async () => undefined } as any);
+    retornoService = new RetornoService(opaService, detalheAService, { moveToBackup: async () => undefined } as any, { tratarRegistro: () => Promise.resolve(false) } as any);
   });
 
   afterAll(async () => { await limpar(); if (ds.isInitialized) await ds.destroy(); });

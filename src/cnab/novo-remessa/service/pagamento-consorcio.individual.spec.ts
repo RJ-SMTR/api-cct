@@ -1,15 +1,17 @@
 import { PagamentoConsorcioService } from './pagamento-consorcio.service';
 
 function montar(aguardando: string[] = []) {
-  const remessa = { prepararRemessa: jest.fn() };
+  const remessa = { prepararRemessa: jest.fn().mockResolvedValue(new Map()) };
   const repo = {
     consorciosAguardandoEnvio: jest.fn().mockResolvedValue(aguardando),
     sincronizarTipoContaHistorico: jest.fn().mockResolvedValue(0),
     listarPreparados: jest.fn().mockResolvedValue([]),
   };
-  const agrupado = { prepararPagamentoAgrupados: jest.fn() };
-  const servico = new PagamentoConsorcioService(remessa as any, {} as any, repo as any, {} as any, agrupado as any);
-  return { servico, remessa, repo, agrupado };
+  const agrupado = { prepararPagamentoAgrupados: jest.fn(), getOrdens: jest.fn().mockResolvedValue([]) };
+  // Sem desconto cadastrado: o preparo segue pelo valor de hoje.
+  const descontos = { vigentes: jest.fn().mockResolvedValue([]), parcelasPorCiclo: jest.fn().mockResolvedValue([]), aplicadosNoCiclo: jest.fn(), gravarAplicados: jest.fn() };
+  const servico = new PagamentoConsorcioService(remessa as any, {} as any, repo as any, {} as any, agrupado as any, descontos as any);
+  return { servico, remessa, repo, agrupado, descontos };
 }
 
 const INICIO = new Date('2026-12-11T03:00:00Z');
@@ -42,6 +44,23 @@ describe('PagamentoConsorcioService: pagamento de um consórcio só', () => {
     expect(m.agrupado.prepararPagamentoAgrupados.mock.calls[0][4]).toEqual(['Metrô']);
     expect(m.remessa.prepararRemessa.mock.calls[0][3]).toEqual(['Metrô']);
     expect(m.remessa.prepararRemessa.mock.calls[0][8]).toBe('METRO');
+  });
+
+  it('o Metrô preparado sozinho só calcula desconto sobre os agrupamentos do Metrô', async () => {
+    const m = montar();
+    m.agrupado.getOrdens.mockResolvedValue([{ id: 7 }]);
+    await m.servico.prepararPagamentos(INICIO, FIM, 'Metrô');
+    expect(m.agrupado.getOrdens).toHaveBeenCalledWith(INICIO, FIM, ['Metrô']);
+    expect(m.descontos.parcelasPorCiclo).toHaveBeenCalledWith([7]);
+    expect(m.descontos.gravarAplicados).toHaveBeenCalledWith([7], []);
+  });
+
+  it('sem escolha, os descontos são calculados sobre os consórcios de todos, sem o Metrô', async () => {
+    const m = montar();
+    await m.servico.prepararPagamentos(INICIO, FIM);
+    const consorcios = m.agrupado.getOrdens.mock.calls[0][2];
+    expect(consorcios).toHaveLength(9);
+    expect(consorcios).not.toContain('Metrô');
   });
 
   it('o Metrô não é travado por consórcio esperando envio: o arquivo é outro', async () => {

@@ -1,4 +1,5 @@
 import { CicloPagamento, getCicloPagamento } from 'src/antifraud/ciclo-pagamento';
+import { DescontoVigente, EfeitoDesconto, FormaDesconto, calcularDescontos, centavos } from './desconto-consorcio.utils';
 import { GRUPO_PAGAMENTO_UNICO, GRUPOS_POR_CONTA, NOME_CONTA, PAGADOR_ID_POR_CONTA } from './dashboard-pagamentos.utils';
 
 const FORMATO_DATA_BRASILIA = new Intl.DateTimeFormat('en-US', {
@@ -75,26 +76,33 @@ export interface LinhaPagador {
   dvConta: string | null;
 }
 
-/** Latest discount row of a group valid for a cycle, as returned by the database driver. */
-export interface LinhaDescontoGrupo {
-  conta: ContaProximoPagamento;
-  grupo: string;
-  percentual: string | number;
-  vigenteDesde: string;
-  alteradoEm: string | Date | null;
-  alteradoPor: string | null;
+/** Discount of a consortium valid in the cycle (Pagamentos > Descontos). */
+export interface DescontoConsorcioCiclo extends DescontoVigente {
+  consorcio: string;
+  descritivo: string;
 }
 
-/** Discount applied to a group in the cycle (only when the valid percent is above zero). */
+/** Discount version taken in the preparation of the cycle's payments. */
+export interface DescontoAplicadoCiclo extends DescontoConsorcioCiclo {
+  /** R$. */
+  valor: string | number;
+}
+
+/** Part of the cycle already prepared: its discounts no longer follow the records of Pagamentos > Descontos. */
+export interface PreparadoCiclo {
+  /** Gross amount of the prepared orders, by consortium. */
+  valores: { grupo: string; preparado: string | number | null }[];
+  aplicados: DescontoAplicadoCiclo[];
+}
+
 export interface DescontoGrupo {
-  /** Percent of the group's total (0–100, up to 12 decimals). */
-  percentual: number;
-  /** Discount in R$, rounded to cents. */
-  valor: number;
-  /** First day of the cycle from which this percent applies. */
-  vigenteDesde: string;
-  alteradoEm: string | null;
-  alteradoPor: string | null;
+  descontoId: number;
+  descritivo: string;
+  efeito: EfeitoDesconto;
+  forma: FormaDesconto;
+  quantia: number;
+  /** R$ taken in the cycle; null when nothing is taken (no orders yet, or the consortium is out of the remessa). */
+  valor: number | null;
 }
 
 export interface GrupoProximoPagamento {
@@ -103,8 +111,14 @@ export interface GrupoProximoPagamento {
   total: number;
   agrupado: number;
   ordens: number;
-  desconto: DescontoGrupo | null;
-  /** `total` minus the discount. */
+  /** R$ withheld from the consortium. */
+  retido: number;
+  /** R$ out of the remessa that still leave the account as a separate bank debit (Intersul); already in `totalComDesconto`. */
+  debitoAParte: number;
+  /** The discounts reach the total, so the remessa leaves the consortium out. */
+  foraDaRemessa: boolean;
+  descontos: DescontoGrupo[];
+  /** What the account needs for the group: `total` minus `retido`, or zero when out of the remessa. */
   totalComDesconto: number;
 }
 
@@ -119,56 +133,59 @@ export interface ContaProximoPagamentoResposta {
   total: number;
   agrupado: number;
   ordens: number;
-  /** Sum of the groups' discounts. */
+  /** Sum of the groups' `retido`. */
   desconto: number;
+  /** Sum of the groups' `debitoAParte`. */
+  debitoAParte: number;
   /** What the account needs: sum of the groups' `totalComDesconto`. */
   totalComDesconto: number;
   grupos: GrupoProximoPagamento[];
 }
 
-/** Integer cents, rounding half up from the decimal text (avoids binary rounding such as 1000.005 → 1000.00). */
-function centavos(valor: string | number | null | undefined): number {
-  if (valor === null || valor === undefined || valor === '') return 0;
-  const texto = typeof valor === 'number' ? valor.toFixed(6) : valor.trim();
-  const negativo = texto.startsWith('-');
-  const [inteiro, decimais = ''] = texto.replace(/^[-+]/, '').split('.');
-  const casas = (decimais + '000').slice(0, 3);
-  const absoluto = Number(inteiro || '0') * 100 + Number(casas.slice(0, 2)) + (Number(casas[2]) >= 5 ? 1 : 0);
-  return negativo ? -absoluto : absoluto;
-}
-
 const reais = (cents: number) => cents / 100;
-
-/** Discount in cents of `percentual`% over `totalCentavos`, rounded to the nearest cent. */
-export function descontoEmCentavos(totalCentavos: number, percentual: number): number {
-  if (!(percentual > 0) || totalCentavos <= 0) return 0;
-  return Math.min(totalCentavos, Math.round((totalCentavos * percentual) / 100));
-}
-
-/** Casas decimais gravadas em `desconto_grupo_pagamento.percentual`. */
-export const CASAS_PERCENTUAL = 12;
-
-/**
- * Percent that turns `total` into `valorFinal` (both in R$). Rounded to `CASAS_PERCENTUAL` decimals, which is enough
- * for `descontoEmCentavos` to give back exactly `total - valorFinal` cents on any realistic total.
- */
-export function percentualDoValorFinal(total: number, valorFinal: number): number {
-  const totalCentavos = centavos(total);
-  const finalCentavos = centavos(valorFinal);
-  if (totalCentavos <= 0) throw new Error('Grupo sem valor no ciclo: não há como calcular o desconto.');
-  if (finalCentavos < 0 || finalCentavos > totalCentavos) throw new Error('O valor final deve ficar entre zero e o valor do grupo.');
-  return Number((((totalCentavos - finalCentavos) * 100) / totalCentavos).toFixed(CASAS_PERCENTUAL));
-}
-
-const textoData = (valor: string | Date | null) => (valor === null ? null : valor instanceof Date ? valor.toISOString() : String(valor));
 
 const comDigito = (numero: string | null, digito: string | null) => (numero ? (digito ? `${numero}-${digito}` : numero) : null);
 
 /**
- * Builds the response accounts from the per-group sums: every expected group appears (zero when it has no orders),
- * largest first; the account total is the sum of its rounded groups.
+ * Discounts of a consortium, in cents: what the preparation took from the prepared orders plus what the next one will take
+ * from the others, with the same calculation.
  */
-export function montarContas(linhas: LinhaValorCiclo[], pagadores: LinhaPagador[], descontos: LinhaDescontoGrupo[] = []): ContaProximoPagamentoResposta[] {
+function descontosDoGrupo(total: number, preparado: number, aplicados: DescontoAplicadoCiclo[], vigentes: DescontoConsorcioCiclo[]) {
+  const pendente = total - preparado;
+  const jaAplicados = new Map<number, number>();
+  aplicados.forEach((d) => jaAplicados.set(d.descontoId, (jaAplicados.get(d.descontoId) ?? 0) + centavos(d.valor)));
+  const { excluido, pagamentos } = calcularDescontos([{ id: 0, bruto: reais(pendente) }], vigentes, jaAplicados);
+  const previsto = pagamentos[0];
+  const aplicadoDo = (efeito: EfeitoDesconto) => aplicados.filter((d) => d.efeito === efeito).reduce((s, d) => s + centavos(d.valor), 0);
+  const retido = aplicadoDo('retido') + (previsto?.retido ?? 0);
+
+  // One line per discount: a version taken in the preparation prevails over the current one.
+  const linhas = new Map<number, DescontoGrupo>();
+  const somar = ({ descontoId, descritivo, efeito, forma, quantia }: DescontoConsorcioCiclo, valor: number | null) => {
+    const linha = linhas.get(descontoId) ?? { descontoId, descritivo, efeito, forma, quantia: Number(quantia), valor: null };
+    linhas.set(descontoId, { ...linha, valor: valor === null ? linha.valor : (linha.valor ?? 0) + valor });
+  };
+  aplicados.forEach((d) => somar(d, centavos(d.valor)));
+  // Once everything is prepared, the current records change nothing in the cycle.
+  if (pendente > 0 || preparado === 0) vigentes.forEach((d) => somar(d, previsto?.descontos.find((p) => p.id === d.id)?.valor ?? null));
+
+  // With part of the orders prepared, the rest counts by its gross amount when its discounts reach it: the account is never short.
+  const foraDaRemessa = excluido && preparado === 0;
+  return {
+    foraDaRemessa,
+    retido,
+    debitoAParte: aplicadoDo('debito_a_parte') + (previsto?.debitoAParte ?? 0),
+    necessario: foraDaRemessa ? 0 : total - retido,
+    descontos: [...linhas.values()].map((l) => ({ ...l, valor: l.valor === null ? null : reais(l.valor) })),
+  };
+}
+
+/**
+ * Builds the response accounts from the per-group sums: every expected group appears (zero when it has no orders),
+ * largest first; the account total is the sum of its rounded groups. Discounts apply only to the consórcios: `descontos` to the
+ * orders still to prepare and `preparado` to the others.
+ */
+export function montarContas(linhas: LinhaValorCiclo[], pagadores: LinhaPagador[], descontos: DescontoConsorcioCiclo[] = [], preparado: PreparadoCiclo = { valores: [], aplicados: [] }): ContaProximoPagamentoResposta[] {
   return CONTAS_PROXIMO_PAGAMENTO.map((conta) => {
     const esperados = GRUPOS_POR_CONTA[conta].filter((g) => g.nome !== GRUPO_PAGAMENTO_UNICO);
     const daConta = linhas.filter((l) => l.conta === conta);
@@ -188,10 +205,10 @@ export function montarContas(linhas: LinhaValorCiclo[], pagadores: LinhaPagador[
       })
       .sort((a, b) => b.total - a.total || a.ordem - b.ordem)
       .map((g) => {
-        const linhaDesconto = descontos.find((d) => d.conta === conta && d.grupo === g.grupo);
-        const percentual = Number(linhaDesconto?.percentual ?? 0);
-        const desconto = descontoEmCentavos(g.total, percentual);
-        return { ...g, linhaDesconto: percentual > 0 ? linhaDesconto : undefined, percentual, desconto };
+        // Modais and gratuidade have no discount; the CETT account only holds gratuidade.
+        const doGrupo = <T extends { consorcio: string }>(lista: T[]) => (conta === 'bilhetagem' && g.tipo === 'consorcio' ? lista.filter((d) => d.consorcio === g.grupo) : []);
+        const valorPreparado = conta === 'bilhetagem' ? centavos(preparado.valores.find((v) => v.grupo === g.grupo)?.preparado) : 0;
+        return { ...g, ...descontosDoGrupo(g.total, valorPreparado, doGrupo(preparado.aplicados), doGrupo(descontos)) };
       });
     const pagador = pagadores.find((p) => p.id === PAGADOR_ID_POR_CONTA[conta]);
     return {
@@ -203,24 +220,20 @@ export function montarContas(linhas: LinhaValorCiclo[], pagadores: LinhaPagador[
       total: reais(grupos.reduce((s, g) => s + g.total, 0)),
       agrupado: reais(grupos.reduce((s, g) => s + g.agrupado, 0)),
       ordens: grupos.reduce((s, g) => s + g.ordens, 0),
-      desconto: reais(grupos.reduce((s, g) => s + g.desconto, 0)),
-      totalComDesconto: reais(grupos.reduce((s, g) => s + g.total - g.desconto, 0)),
-      grupos: grupos.map(({ grupo, tipo, total, agrupado, ordens, linhaDesconto, percentual, desconto }) => ({
+      desconto: reais(grupos.reduce((s, g) => s + g.retido, 0)),
+      debitoAParte: reais(grupos.reduce((s, g) => s + g.debitoAParte, 0)),
+      totalComDesconto: reais(grupos.reduce((s, g) => s + g.necessario, 0)),
+      grupos: grupos.map(({ grupo, tipo, total, agrupado, ordens, retido, debitoAParte, foraDaRemessa, descontos: doGrupo, necessario }) => ({
         grupo,
         tipo,
         total: reais(total),
         agrupado: reais(agrupado),
         ordens,
-        desconto: linhaDesconto
-          ? {
-              percentual,
-              valor: reais(desconto),
-              vigenteDesde: String(linhaDesconto.vigenteDesde),
-              alteradoEm: textoData(linhaDesconto.alteradoEm),
-              alteradoPor: linhaDesconto.alteradoPor,
-            }
-          : null,
-        totalComDesconto: reais(total - desconto),
+        retido: reais(retido),
+        debitoAParte: reais(debitoAParte),
+        foraDaRemessa,
+        descontos: doGrupo,
+        totalComDesconto: reais(necessario),
       })),
     };
   });

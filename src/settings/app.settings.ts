@@ -99,6 +99,24 @@ export const appSettings = {
     settingType: SettingTypeEnum.string,
   } as ISettingData,
 
+  /** Automatic preparation of the Arrecadação transfer (ADR 0026). Monday and Thursday, 19:00 BRT = 22:00 GMT. */
+  any__transferencia_arrecadacao_cronjob: {
+    name: 'transferencia_arrecadacao_cronjob',
+    value: '0 22 * * 1,4',
+    version: null,
+    editable: true,
+    settingType: SettingTypeEnum.string,
+  } as ISettingData,
+
+  /** The job only prepares: the transfer is sent only after approval on the screen. */
+  any__transferencia_arrecadacao_job_habilitado: {
+    name: 'transferencia_arrecadacao_job_habilitado',
+    value: 'true',
+    version: null,
+    editable: true,
+    settingType: SettingTypeEnum.boolean,
+  } as ISettingData,
+
   any__mail_admin_fraud_enabled: {
     name: 'mail_admin_fraud_enabled',
     value: 'true',

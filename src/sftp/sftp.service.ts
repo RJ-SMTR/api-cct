@@ -159,24 +159,10 @@ export class SftpService implements OnModuleInit, OnModuleLoad {
 
   public async submitCnabRemessa(content: string, headerName?: string): Promise<string> {
     const METHOD = 'submitCnabRemessa';
-    const MAX_RETRIES = 5;
-    let attempt = 0;
     let remotePath = '';
     try {
-      while (attempt < MAX_RETRIES) {
-        try {
-          await this.connectClient();
-          break;
-        } catch (err) {
-          attempt++;
-          this.logger.warn(`Tentativa ${attempt} de conexão falhou`, METHOD);
-          if (attempt >= MAX_RETRIES) {
-            throw new Error(`Falha ao conectar após ${MAX_RETRIES} tentativas: ${err}`);
-          }
-          await new Promise(res => setTimeout(res, 1000));
-        }
-      }
-      
+      await this.conectarComRetentativas(METHOD);
+
       const remessaName = this.generateRemessaName();
       // Modo teste (SFTP_REMESSA_MODO_TESTE=true) redireciona pra pasta de teste e não gera backup.
       const modoTeste = this.configService.get('sftp.remessaModoTeste', { infer: true });
@@ -206,6 +192,63 @@ export class SftpService implements OnModuleInit, OnModuleLoad {
     }    
   }
 
+
+  /**
+   * Uploads a remessa and throws when the bank folder did not get it, unlike `submitCnabRemessa`, which returns ''
+   * on any error. A failed backup copy is only logged: the bank already has the file.
+   * Never overwrites a file with the same name.
+   */
+  public async enviarRemessaOuFalhar(content: string): Promise<string> {
+    const METHOD = 'enviarRemessaOuFalhar';
+    await this.conectarComRetentativas(METHOD);
+
+    const modoTeste = this.configService.get('sftp.remessaModoTeste', { infer: true });
+    const pastaDestino = modoTeste ? this.FOLDERS.BACKUP_REMESSA_TESTE : this.FOLDERS.BACKUP_REMESSA;
+    let remessaName = '';
+    let targetPath = '';
+    for (let tentativa = 0; ; tentativa++) {
+      remessaName = this.generateRemessaName();
+      targetPath = this.dir(`${pastaDestino}/${remessaName}`);
+      if (!(await this.sftpClient.exists(targetPath))) break;
+      if (tentativa >= 4) throw new Error(`Não foi possível achar um nome livre para a remessa em ${pastaDestino}.`);
+      this.logger.warn(`Já existe ${targetPath}; gerando outro nome.`, METHOD);
+      await this.esperar(1000);
+    }
+
+    await this.sftpClient.upload(Buffer.from(content, 'utf-8'), targetPath);
+    if (modoTeste) {
+      this.logger.warn(`[MODO TESTE] Arquivo CNAB NÃO enviado à pasta real do banco. Salvo em ${targetPath}`, METHOD);
+      return targetPath;
+    }
+    this.logger.log(`Arquivo CNAB carregado em ${targetPath}`, METHOD);
+    try {
+      const bkpPath = this.dir(`${this.FOLDERS.BACKUP_REMESSA}/${this.getCnabDateFolder(remessaName)}`);
+      await this.sftpClient.upload(Buffer.from(content, 'utf-8'), bkpPath);
+    } catch (error) {
+      this.logger.warn(`Remessa enviada, mas a cópia de backup falhou: ${(error as Error)?.message}`, METHOD);
+    }
+    return targetPath;
+  }
+
+  private async conectarComRetentativas(METHOD: string): Promise<void> {
+    const MAX_RETRIES = 5;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.connectClient();
+        return;
+      } catch (err) {
+        this.logger.warn(`Tentativa ${attempt} de conexão falhou`, METHOD);
+        if (attempt >= MAX_RETRIES) {
+          throw new Error(`Falha ao conectar após ${MAX_RETRIES} tentativas: ${err}`);
+        }
+        await this.esperar(1000);
+      }
+    }
+  }
+
+  private esperar(ms: number): Promise<void> {
+    return new Promise((res) => setTimeout(res, ms));
+  }
 
   public async submitCnabBackupRemessa(content: string) {
     const bkpPath = this.dir(`${this.FOLDERS.BACKUP_REMESSA}/${this.getCnabDateFolder(this.generateRemessaName())}`);

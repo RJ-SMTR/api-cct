@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { agrupadoPreparado } from './agrupado-preparado.sql';
 import { CONSORCIOS_BILHETAGEM, MODAIS_BILHETAGEM, PAGADOR_ID_POR_CONTA, sqlNormalizarGrupo } from '../service/dashboard-pagamentos.utils';
-import { ContaProximoPagamento, LinhaDescontoGrupo, LinhaPagador, LinhaValorCiclo, SituacaoPagamentoCiclo } from '../service/proximo-pagamento.utils';
+import { LinhaPagador, LinhaValorCiclo, PreparadoCiclo, SituacaoPagamentoCiclo } from '../service/proximo-pagamento.utils';
 
 /** Payment cycle as `YYYY-MM-DD` days (inclusive). */
 export interface FiltroCiclo {
@@ -18,6 +19,7 @@ export const DIAS_FOLGA_CAPTURA = 7;
 
 /** Upper-case names accepted in `nomeConsorcio` for Bilhetagem; `MOBI-Rio BUM` counts as MobiRio. */
 const NOMES_BILHETAGEM = [...CONSORCIOS_BILHETAGEM, ...MODAIS_BILHETAGEM, 'MOBI-Rio BUM'].map((n) => n.toUpperCase());
+const NOMES_CONSORCIOS = [...CONSORCIOS_BILHETAGEM, 'MOBI-Rio BUM'].map((n) => n.toUpperCase());
 const NOMES_MODAIS = MODAIS_BILHETAGEM.map((n) => n.toUpperCase());
 
 const FILTRO_CICLO = `op."dataCaptura"::date BETWEEN $1::date AND ($2::date + ${DIAS_FOLGA_CAPTURA})
@@ -59,6 +61,19 @@ export class ProximoPagamentoRepository {
     return this.dataSource.query(sql, [ciclo.dataInicio, ciclo.dataFim, NOMES_BILHETAGEM, NOMES_MODAIS]);
   }
 
+  /** Gross amount, by consortium, of the cycle's orders whose payment is already prepared. */
+  async preparadoPorConsorcio(ciclo: FiltroCiclo): Promise<PreparadoCiclo['valores']> {
+    return this.dataSource.query(
+      `SELECT ${sqlNormalizarGrupo('op."nomeConsorcio"')} AS grupo, SUM(op.valor) AS preparado
+       FROM ordem_pagamento op
+       WHERE ${FILTRO_CICLO}
+         AND UPPER(TRIM(op."nomeConsorcio")) = ANY($3::text[])
+         AND ${agrupadoPreparado('op."ordemPagamentoAgrupadoId"')}
+       GROUP BY 1`,
+      [ciclo.dataInicio, ciclo.dataFim, NOMES_CONSORCIOS],
+    );
+  }
+
   /**
    * Payment date written on the cycle's Bilhetagem OPAs, and whether any of them was already sent to the bank.
    * The modais are grouped during the cycle, so the date exists from the first day; on holidays it differs from the
@@ -86,36 +101,5 @@ export class ProximoPagamentoRepository {
 
   async pagadores(ids: number[]): Promise<LinhaPagador[]> {
     return this.dataSource.query(`SELECT id, "nomeEmpresa", agencia, "dvAgencia", conta, "dvConta" FROM pagador WHERE id = ANY($1::int[]) ORDER BY id`, [ids]);
-  }
-
-  /** Discount valid in the cycle starting on `dataInicio`: per group, the newest row with `vigente_desde <= dataInicio`. */
-  async descontosVigentes(dataInicio: string): Promise<LinhaDescontoGrupo[]> {
-    return this.dataSource.query(
-      `SELECT DISTINCT ON (d.conta, d.grupo)
-              d.conta, d.grupo, d.percentual::text AS percentual, d.vigente_desde::text AS "vigenteDesde",
-              d.created_at AS "alteradoEm", u."fullName" AS "alteradoPor"
-         FROM desconto_grupo_pagamento d
-         LEFT JOIN "user" u ON u.id = d.created_by
-        WHERE d.vigente_desde <= $1::date
-        ORDER BY d.conta, d.grupo, d.vigente_desde DESC, d.id DESC`,
-      [dataInicio],
-    );
-  }
-
-  /** Appends a discount row (history is never updated). Percent 0 ends the discount from `vigenteDesde` on. */
-  async inserirDesconto(desconto: {
-    conta: ContaProximoPagamento;
-    grupo: string;
-    percentual: number;
-    vigenteDesde: string;
-    valorBase: number;
-    valorFinal: number;
-    usuarioId: number | null;
-  }): Promise<void> {
-    await this.dataSource.query(
-      `INSERT INTO desconto_grupo_pagamento (conta, grupo, percentual, vigente_desde, valor_base, valor_final, created_by)
-       VALUES ($1, $2, $3, $4::date, $5, $6, $7)`,
-      [desconto.conta, desconto.grupo, desconto.percentual.toFixed(12), desconto.vigenteDesde, desconto.valorBase, desconto.valorFinal, desconto.usuarioId],
-    );
   }
 }

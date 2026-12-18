@@ -15,6 +15,8 @@ export const TELAS_EDITAVEIS = [
   'pagamentos-guardadores',
   'pagamentos-configuracoes',
   'feriados',
+  'pagamentos-descontos',
+  'pagamentos-transferencia-arrecadacao',
   'pagamentos-indevidos',
   'pendentes-permissionarios',
   'pendentes-guardadores',

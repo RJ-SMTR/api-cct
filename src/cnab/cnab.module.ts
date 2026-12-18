@@ -87,6 +87,13 @@ import { OrdemPagamentoController } from './novo-remessa/controller/ordem-pagame
 import { OrdemPagamentoGuardadorController } from './novo-remessa/controller/ordem-pagamento-guardador.controller';
 import { RemessaService } from './novo-remessa/service/remessa.service';
 import { RetornoService } from './novo-remessa/service/retorno.service';
+import { TransferenciaArrecadacaoRepository } from './transferencia-arrecadacao/transferencia-arrecadacao.repository';
+import { TransferenciaRetornoService } from './transferencia-arrecadacao/transferencia-retorno.service';
+import { TransferenciaCalculoService } from './transferencia-arrecadacao/transferencia-calculo.service';
+import { TransferenciaPreparoService } from './transferencia-arrecadacao/transferencia-preparo.service';
+import { TransferenciaAprovacaoService } from './transferencia-arrecadacao/transferencia-aprovacao.service';
+import { TransferenciaConsultaService } from './transferencia-arrecadacao/transferencia-consulta.service';
+import { TransferenciaArrecadacaoController } from './transferencia-arrecadacao/transferencia-arrecadacao.controller';
 import { DistributedLockService } from './novo-remessa/service/distributed-lock.service';
 import { DistributedLockRepository } from './novo-remessa/repository/distributed-lock.repository';
 import { BigqueryTransacaoService } from 'src/bigquery/services/bigquery-transacao.service';
@@ -116,6 +123,9 @@ import { PagamentoGuardadorController } from './novo-remessa/controller/pagament
 import { AgendamentoPagamentoController } from './novo-remessa/controller/agendamento-pagamento.controller';
 import { FeriadoController } from './novo-remessa/controller/feriado.controller';
 import { AgendamentoPagamentoService } from './novo-remessa/service/agendamento-pagamento.service';
+import { DescontoConsorcioController } from './novo-remessa/controller/desconto-consorcio.controller';
+import { DescontoConsorcioRepository } from './novo-remessa/repository/desconto-consorcio.repository';
+import { DescontoConsorcioService } from './novo-remessa/service/desconto-consorcio.service';
 import { PagamentosIndevidosGuardadoresController } from 'src/pagamento_indevido/controller/pagamentos-indevidos-guardadores.controller';
 import { PagamentosIndevidosGuardadoresService } from 'src/pagamento_indevido/service/pagamentos-indevidos-guardadores.service';
 import { ExtratoDashboardController } from './controller/extrato-dashboard.controller';
@@ -228,6 +238,12 @@ import { ProximoPagamentoRepository } from './novo-remessa/repository/proximo-pa
     OrdemPagamentoAgrupadoHistoricoRepository,
     RemessaService,
     RetornoService,
+    TransferenciaArrecadacaoRepository,
+    TransferenciaRetornoService,
+    TransferenciaCalculoService,
+    TransferenciaPreparoService,
+    TransferenciaAprovacaoService,
+    TransferenciaConsultaService,
     DistributedLockService,
     DistributedLockRepository,
     PagamentoConsorcioRepository,
@@ -236,6 +252,8 @@ import { ProximoPagamentoRepository } from './novo-remessa/repository/proximo-pa
     PagamentoGuardadorRepository,
     PagamentoGuardadorService,
     AgendamentoPagamentoService,
+    DescontoConsorcioRepository,
+    DescontoConsorcioService,
     PagamentoPendenteRepository,
     PagamentoPendenteService,
     PagamentoUnicoRepository,
@@ -247,6 +265,7 @@ import { ProximoPagamentoRepository } from './novo-remessa/repository/proximo-pa
     PagamentoPendenteGratuidadeService
   ],
   exports: [
+    TransferenciaPreparoService,
     CnabService, //
     HeaderArquivoRepository,
     HeaderArquivoService,
@@ -292,12 +311,13 @@ import { ProximoPagamentoRepository } from './novo-remessa/repository/proximo-pa
     OrdemPagamentoAgrupadoRepository,
     OrdemPagamentoGuardadorRepository,
     OrdemPagamentoAgrupadoService,
+    PagamentoConsorcioService,
     OrdemPagamentoAgrupadoHistoricoRepository,
     RemessaService,
     RetornoService,
     DistributedLockService,
     DistributedLockRepository
   ],
-  controllers: [CnabController, OrdemPagamentoController, OrdemPagamentoGuardadorController, PagamentoConsorcioController, PagamentoModalController, PagamentoGuardadorController, DashboardPagamentosController, PagamentosIndevidosGuardadoresController, ExtratoDashboardController, PagamentoPendenteController, PagamentoUnicoController, PagamentoPendenteGratuidadeController, AgendamentoPagamentoController, FeriadoController],
+  controllers: [CnabController, OrdemPagamentoController, OrdemPagamentoGuardadorController, PagamentoConsorcioController, PagamentoModalController, PagamentoGuardadorController, DashboardPagamentosController, PagamentosIndevidosGuardadoresController, ExtratoDashboardController, PagamentoPendenteController, PagamentoUnicoController, PagamentoPendenteGratuidadeController, AgendamentoPagamentoController, FeriadoController, DescontoConsorcioController, TransferenciaArrecadacaoController],
 })
 export class CnabModule {}
