@@ -87,6 +87,8 @@ import { OrdemPagamentoController } from './novo-remessa/controller/ordem-pagame
 import { OrdemPagamentoGuardadorController } from './novo-remessa/controller/ordem-pagamento-guardador.controller';
 import { RemessaService } from './novo-remessa/service/remessa.service';
 import { RetornoService } from './novo-remessa/service/retorno.service';
+import { TransferenciaArrecadacaoRepository } from './transferencia-arrecadacao/transferencia-arrecadacao.repository';
+import { TransferenciaRetornoService } from './transferencia-arrecadacao/transferencia-retorno.service';
 import { DistributedLockService } from './novo-remessa/service/distributed-lock.service';
 import { DistributedLockRepository } from './novo-remessa/repository/distributed-lock.repository';
 import { BigqueryTransacaoService } from 'src/bigquery/services/bigquery-transacao.service';
@@ -230,6 +232,8 @@ import { ProximoPagamentoRepository } from './novo-remessa/repository/proximo-pa
     OrdemPagamentoAgrupadoHistoricoRepository,
     RemessaService,
     RetornoService,
+    TransferenciaArrecadacaoRepository,
+    TransferenciaRetornoService,
     DistributedLockService,
     DistributedLockRepository,
     PagamentoConsorcioRepository,

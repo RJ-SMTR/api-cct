@@ -48,6 +48,7 @@ describe('RetornoService', () => {
     'getHistorico' | 'saveStatusHistorico' | 'propagarPagamentoPaiParaFilhas'>>;
   let detalheAService: jest.Mocked<Pick<DetalheAService, 'getDetalheARetorno' | 'atualizarValorLancamento'>>;
   let sftpService: jest.Mocked<Pick<SftpService, 'moveToBackup' | 'getFirstRetornoPagamento'>>;
+  let transferenciaRetorno: { tratarRegistro: jest.Mock };
 
   beforeEach(() => {
     opaService = {
@@ -58,7 +59,8 @@ describe('RetornoService', () => {
     } as any;
     detalheAService = { getDetalheARetorno: jest.fn(), atualizarValorLancamento: jest.fn(async () => { await Promise.resolve(); return undefined; }) } as any;
     sftpService = { moveToBackup: jest.fn(async () => { await Promise.resolve(); return undefined; }), getFirstRetornoPagamento: jest.fn() } as any;
-    service = new RetornoService(opaService as any, detalheAService as any, sftpService as any);
+    transferenciaRetorno = { tratarRegistro: jest.fn(async () => { await Promise.resolve(); return false; }) };
+    service = new RetornoService(opaService as any, detalheAService as any, sftpService as any, transferenciaRetorno as any);
   });
 
   /** helper: chama o metodo privado atualizarStatusRemessaHistorico */
@@ -360,6 +362,30 @@ describe('RetornoService', () => {
       sftpService.getFirstRetornoPagamento.mockResolvedValue(null);
       await service.lerRetornoSftp();
       expect(sftpService.getFirstRetornoPagamento).toHaveBeenCalled();
+    });
+  });
+
+  describe('transferência Arrecadação (ADR 0026, ARR-34, ARR-36)', () => {
+    const lote = (numeroConta: string, registros: any[]) =>
+      ({ headerLote: { numeroConta: { value: numeroConta }, ocorrencias: { value: '00'.padEnd(10, ' ') } }, registros }) as any;
+
+    it('a transfer line goes to the transfer return and never reaches the payee matching; payee lines go on as before', async () => {
+      const transferencia = makeRegistro('00', '546037000110', 1000, 55);
+      const favorecido = makeRegistro('00');
+      parseMock.mockReturnValue({ lotes: [lote('000611112222', [transferencia]), lote('000600071084', [favorecido])] });
+      transferenciaRetorno.tratarRegistro.mockImplementation(async (_conta: string, registro: any) => {
+        await Promise.resolve();
+        return registro === transferencia;
+      });
+      detalheAService.getDetalheARetorno.mockResolvedValue([]);
+
+      await service.salvarRetorno({ name: 'r.ret', content: 'x' });
+
+      expect(transferenciaRetorno.tratarRegistro).toHaveBeenCalledWith('000611112222', transferencia, '00        ');
+      expect(transferenciaRetorno.tratarRegistro).toHaveBeenCalledWith('000600071084', favorecido, '00        ');
+      expect(detalheAService.getDetalheARetorno).toHaveBeenCalledTimes(1);
+      expect(detalheAService.getDetalheARetorno.mock.calls[0][0]).toBe('55032451720');
+      expect(sftpService.moveToBackup).toHaveBeenCalledWith('r.ret', SftpBackupFolder.RetornoSuccess, 'x');
     });
   });
 });

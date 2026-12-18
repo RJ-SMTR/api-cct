@@ -10,6 +10,7 @@ import { CnabRegistros104Pgto } from "src/cnab/interfaces/cnab-240/104/pagamento
 import { CnabLote104Pgto } from "src/cnab/interfaces/cnab-240/104/pagamento/cnab-lote-104-pgto.interface";
 import { SftpBackupFolder } from "src/sftp/enums/sftp-backup-folder.enum";
 import { FavorecidoEmpresaCpfCnpjEnum } from "src/cnab/enums/favorecido-empresa.enum";
+import { TransferenciaRetornoService } from "src/cnab/transferencia-arrecadacao/transferencia-retorno.service";
 
 /**
  * Parte do valor do Intersul que vai no lote (PAG FORNEC); os outros 5% o banco debita como DEBITO AUTORIZADO.
@@ -25,6 +26,7 @@ export class RetornoService {
         private ordemPagamentoAgrupadoService: OrdemPagamentoAgrupadoService,
         private detalheAService: DetalheAService,
         private sftpService: SftpService,
+        private transferenciaRetornoService: TransferenciaRetornoService,
     ) { }
 
     /**
@@ -61,12 +63,18 @@ export class RetornoService {
         const retorno104 = parseCnab240Pagamento(cnab.content);
         let casados = 0;
         let semCorrespondencia = 0;
+        let transferencias = 0;
         try {
             for (const cnabLote of retorno104.lotes) {
                 // Conta do pagador do lote (CB, CETT/gratuidade ou rotativo): separa pagamentos de contas
                 // diferentes que tenham o mesmo CPF, valor e data.
                 const contaPagador = String(cnabLote.headerLote.numeroConta?.value ?? '').trim();
                 for (const registro of cnabLote.registros) {
+                    // Transfers from the Arrecadação account (ADR 0026) are never matched against payees (ARR-36).
+                    if (await this.transferenciaRetornoService.tratarRegistro(contaPagador, registro, cnabLote.headerLote.ocorrencias?.value ?? '')) {
+                        transferencias++;
+                        continue;
+                    }
                     const detalheA = await this.detalheAService.getDetalheARetorno(
                         registro.detalheB.numeroInscricao.convertedValue,
                         registro.detalheA.valorLancamento.convertedValue,
@@ -99,11 +107,11 @@ export class RetornoService {
             if (semCorrespondencia > 0) {
                 this.logger.error(
                     `Retorno ${cnab.name}: ${semCorrespondencia} registro(s) sem pagamento correspondente` +
-                    ` e ${casados} atualizado(s).`,
+                    ` e ${casados} atualizado(s); ${transferencias} transferência(s) Arrecadação.`,
                     undefined,
                 );
             } else {
-                this.logger.log(`Retorno ${cnab.name}: ${casados} registro(s) atualizado(s).`);
+                this.logger.log(`Retorno ${cnab.name}: ${casados} registro(s) atualizado(s); ${transferencias} transferência(s) Arrecadação.`);
             }
             await this.sftpService.moveToBackup(cnab.name, SftpBackupFolder.RetornoSuccess, cnab.content);
         } catch (error) {
