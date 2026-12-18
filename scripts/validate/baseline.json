@@ -59,6 +59,7 @@
     "src/cnab/transferencia-arrecadacao/transferencia-calculo.service.spec.ts",
     "src/cnab/transferencia-arrecadacao/transferencia-cnab.utils.spec.ts",
     "src/cnab/transferencia-arrecadacao/transferencia-preparo.service.spec.ts",
+    "src/cnab/transferencia-arrecadacao/transferencia-retorno.service.spec.ts",
     "src/cron-jobs/cron-jobs-pendentes.spec.ts",
     "src/mail-history/pipes/mail-history-validation.pipe.spec.ts",
     "src/mail/mail.service.spec.ts",
