@@ -22,6 +22,10 @@ _Avoid_: OrdemPgto, bqOrdem, BqOrdemPgto (nomes do diagrama e de comentários)
 Passo que copia ordens e transações do BigQuery para o Postgres e associa cada transação a uma ordem. Roda pelo job `sincronizarEAgruparOrdensPagamento`.
 _Avoid_: sync, importação
 
+**Conta Arrecadação**:
+Conta pagadora onde entra o dinheiro das passagens. A cada ciclo ela transfere para Bilhetagem e Rotativo o que essas contas vão pagar (ADR 0026). No código é o `Pagador` com `chave = 'arrecadacao'`; enquanto a conta gravada for só zeros, nada é preparado nem enviado.
+_Avoid_: conta de receita, conta principal
+
 **Consórcio**:
 Empresa concessionária que recebe pagamento em conjunto pelas linhas que opera. Lista atual em `CronJobsService.CONSORCIOS`: VLT, Intersul, Transcarioca, Internorte, MobiRio, Santa Cruz, MOBI-Rio BUM, TUSE e GTU.
 _Avoid_: empresa (usado só no nome do job `generateRemessaEmpresa`)
@@ -263,6 +267,7 @@ Detalhes em ADR 0024 (2026-12-10). Nada no banco liga `extrato_detalhe_e` a `det
 - **Agrupamento de ordens.** Agrupa por favorecido e `TransacaoAgrupado`; a data da ordem do BigQuery é ignorada e usa-se o dia de pagamento (ou da tentativa); o valor é somado (diagrama `cct dados conceitual`). Serve para não repetir no extrato as inúmeras transações dos vanzeiros.
 - **Sincronismo de transações com ordens.** Cada transação é associada à primeira ordem: ordem de D1, depois D2, depois D3 a D6; havendo duplicidade, vale a criada mais recentemente (`ItemTransacao.id` maior); ordens canceladas (status 5) são ignoradas (`docs/bilhetagem/sincronismo`).
 - **Desconto de consórcio** (ADR 0025, 2026-12-16). `PagamentoConsorcioService.prepararPagamentos` grava o pagamento já líquido: `valorLancamento` é o bruto menos todos os descontos, `valorRealEfetivado` é o bruto menos os retidos, e `desconto_consorcio_aplicado` guarda quanto cada um retirou. O desconto em R$ sai uma vez por ciclo; cada preparo retira só o que falta dele. Se os descontos de um ciclo alcançam as ordens desse ciclo, ficam limitados a elas e o resto do pagamento é pago, com aviso; só um pagamento que ficaria zerado deixa o consórcio fora da remessa. Com os 5% da Intersul cadastrados como `debito_a_parte`, não se edita mais o Valor BI para 95%.
+- **Transferência Arrecadação** (ADR 0026, 2026-12-17). Valor a transferir = necessário do ciclo − já transferido + pendência dos 8 ciclos anteriores. Situações: `aguardandoAprovacao`, `cancelado`, `enviando`, `enviado`, `erroEnvio`, `efetivado`, `rejeitado`; `enviando`, `enviado` e `efetivado` contam como já transferido. O job só prepara; enviar exige aprovação de Admin Master ou Admin Master TI, que recalcula e cancela o preparo se o valor mudou. O retorno trata as linhas de transferência antes do casamento por CPF/CNPJ e não as liga a favorecidos.
 - **Pagamento indevido.** Ao surgir nova ordem, o valor primeiro é abatido do saldo em `pagamento_indevido`; só o que sobrar sai dos fundos da Prefeitura; o favorecido vê a mensagem "T1 - Pagamento indevido" (`docs/bilhetagem/pagamentos-indevidos`; a remessa consulta o saldo por nome do favorecido em `PagamentoIndevidoService.findByNome`).
 - **Retorno e extrato** são lidos do SFTP a cada 30 minutos (`*/30 * * * *`). O retorno é casado com o `DetalheA` pelo CPF/CNPJ do `DetalheB` e pelo valor do lançamento, e não por id. Pelos comentários do código, não devem rodar enquanto a remessa é gerada.
 
