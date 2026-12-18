@@ -41,8 +41,10 @@ describe('TransferenciaRetornoService.tratarRegistro', () => {
     ['AL', 'rejeitado'],
     ['ANHO', 'rejeitado'],
   ])('in an Arrecadação lot, occurrence %s marks the transfer %s (ARR-34, ARR-35)', async (ocorrencia, situacao) => {
-    const { service, repository } = build();
-    expect(await service.tratarRegistro('000611112222', registro({ ocorrencia }), '00')).toBe(true);
+    const { service, repository, warn } = build();
+    // A destination that is neither Bilhetagem nor Rotativo: only the lot account identifies the line.
+    expect(await service.tratarRegistro('000611112222', registro({ ocorrencia, contaDestino: '000012345678' }), '00')).toBe(true);
+    expect(warn).not.toHaveBeenCalled();
     expect(repository.acharParaRetorno).toHaveBeenCalledWith(55);
     expect(repository.registrarRetorno).toHaveBeenCalledWith(9, situacao, ocorrencia);
   });

@@ -6,8 +6,8 @@ import { montarCnabTransferencia } from './transferencia-cnab.utils';
 const pagador = (p: Partial<Pagador>) => ({ cpfCnpj: '546037000110', agencia: '4064', dvAgencia: '9', ...p }) as Pagador;
 
 const origem = pagador({ id: 4, nomeEmpresa: 'CONTA ARRECADACAO', conta: '000600099999', dvConta: '5' });
-const bilhetagem = pagador({ id: 1, nomeEmpresa: 'CB BILHETAGEM', conta: '000600071084', dvConta: '1' });
-const rotativo = pagador({ id: 3, nomeEmpresa: 'ROTATIVO', conta: '000566697069', dvConta: '7' });
+const bilhetagem = pagador({ id: 1, nomeEmpresa: 'CB BILHETAGEM', conta: '000600071084', dvConta: '1', cpfCnpj: '11222333000181' });
+const rotativo = pagador({ id: 3, nomeEmpresa: 'ROTATIVO', conta: '000566697069', dvConta: '7', cpfCnpj: '44555666000199' });
 
 /** CNAB positions are 1-based and inclusive. */
 const campo = (linha: string, inicio: number, fim: number) => linha.slice(inicio - 1, fim);
@@ -69,12 +69,13 @@ describe('montarCnabTransferencia', () => {
     expect(campo(a1, 120, 134)).toBe('000000123456789');
     expect(Number(campo(a1, 120, 134))).toBe(123456789);
     expect(Number(campo(a1, 163, 177))).toBe(0);
-    expect(campo(b1, 19, 32)).toBe('00546037000110');
+    // Each DetalheB carries its destination's CNPJ, not the origin's (ARR-25).
+    expect(campo(b1, 19, 32)).toBe('11222333000181');
 
     expect(campo(a2, 30, 41)).toBe('000566697069');
     expect(Number(campo(a2, 74, 79))).toBe(42);
     expect(Number(campo(a2, 120, 134))).toBe(2501);
-    expect(campo(b2, 19, 32)).toBe('00546037000110');
+    expect(campo(b2, 19, 32)).toBe('44555666000199');
   });
 
   it('numbers the records 1..2N and closes the lot with count and sum (ARR-26)', () => {

@@ -120,6 +120,12 @@ describe('TransferenciaAprovacaoService', () => {
     expect(eventos).toEqual(['travar']);
   });
 
+  it('still approves on the payment day itself (ARR-32)', async () => {
+    const { service, sftp } = build();
+    await service.aprovar(77, MASTER, '2026-12-22');
+    expect(sftp.enviarRemessaOuFalhar).toHaveBeenCalledTimes(1);
+  });
+
   it('answers 404 for an unknown preparo', async () => {
     const { service } = build({ situacao: 'inexistente' });
     expect((await erro(service.aprovar(77, MASTER, '2026-12-21'))).getStatus()).toBe(HttpStatus.NOT_FOUND);

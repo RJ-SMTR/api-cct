@@ -60,6 +60,14 @@ describe('transferencia-arrecadacao.utils', () => {
       expect(valorRotativoCentavos(linhas)).toBe(2501);
     });
 
+    it('rounds each guardador and day on its own: rounding only the total would give one cent more', () => {
+      const linhas = [
+        { userId: 1, dataOrdem: '2026-12-18', valor: 10.004 },
+        { userId: 1, dataOrdem: '2026-12-19', valor: 10.004 },
+      ];
+      expect(valorRotativoCentavos(linhas)).toBe(2000);
+    });
+
     it('adds the same guardador and day before rounding', () => {
       const linhas = [
         { userId: 1, dataOrdem: '2026-12-18', valor: 0.004 },
