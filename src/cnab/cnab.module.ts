@@ -89,6 +89,11 @@ import { RemessaService } from './novo-remessa/service/remessa.service';
 import { RetornoService } from './novo-remessa/service/retorno.service';
 import { TransferenciaArrecadacaoRepository } from './transferencia-arrecadacao/transferencia-arrecadacao.repository';
 import { TransferenciaRetornoService } from './transferencia-arrecadacao/transferencia-retorno.service';
+import { TransferenciaCalculoService } from './transferencia-arrecadacao/transferencia-calculo.service';
+import { TransferenciaPreparoService } from './transferencia-arrecadacao/transferencia-preparo.service';
+import { TransferenciaAprovacaoService } from './transferencia-arrecadacao/transferencia-aprovacao.service';
+import { TransferenciaConsultaService } from './transferencia-arrecadacao/transferencia-consulta.service';
+import { TransferenciaArrecadacaoController } from './transferencia-arrecadacao/transferencia-arrecadacao.controller';
 import { DistributedLockService } from './novo-remessa/service/distributed-lock.service';
 import { DistributedLockRepository } from './novo-remessa/repository/distributed-lock.repository';
 import { BigqueryTransacaoService } from 'src/bigquery/services/bigquery-transacao.service';
@@ -234,6 +239,10 @@ import { ProximoPagamentoRepository } from './novo-remessa/repository/proximo-pa
     RetornoService,
     TransferenciaArrecadacaoRepository,
     TransferenciaRetornoService,
+    TransferenciaCalculoService,
+    TransferenciaPreparoService,
+    TransferenciaAprovacaoService,
+    TransferenciaConsultaService,
     DistributedLockService,
     DistributedLockRepository,
     PagamentoConsorcioRepository,
@@ -307,6 +316,6 @@ import { ProximoPagamentoRepository } from './novo-remessa/repository/proximo-pa
     DistributedLockService,
     DistributedLockRepository
   ],
-  controllers: [CnabController, OrdemPagamentoController, OrdemPagamentoGuardadorController, PagamentoConsorcioController, PagamentoModalController, PagamentoGuardadorController, DashboardPagamentosController, PagamentosIndevidosGuardadoresController, ExtratoDashboardController, PagamentoPendenteController, PagamentoUnicoController, PagamentoPendenteGratuidadeController, AgendamentoPagamentoController, DescontoConsorcioController],
+  controllers: [CnabController, OrdemPagamentoController, OrdemPagamentoGuardadorController, PagamentoConsorcioController, PagamentoModalController, PagamentoGuardadorController, DashboardPagamentosController, PagamentosIndevidosGuardadoresController, ExtratoDashboardController, PagamentoPendenteController, PagamentoUnicoController, PagamentoPendenteGratuidadeController, AgendamentoPagamentoController, DescontoConsorcioController, TransferenciaArrecadacaoController],
 })
 export class CnabModule {}
