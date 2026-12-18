@@ -27,7 +27,7 @@ describe('Pending payment job lifecycle', () => {
       unusedDependency, settings as any, unusedDependency, unusedDependency, unusedDependency, unusedDependency,
       unusedDependency, unusedDependency, unusedDependency, unusedDependency,
       { lerRetornoSftp: readReturn } as any, transport as any,
-      unusedDependency, unusedDependency, unusedDependency, unusedDependency, unusedDependency,
+      unusedDependency, unusedDependency, unusedDependency, unusedDependency, unusedDependency, unusedDependency,
     );
     const runPendingRemittance = jest.spyOn(service, 'remessaPendenteExec').mockResolvedValue(undefined);
     // onModuleLoad tambem dispara a remessa de modal (geracao da Eleicao); fora do escopo deste teste.
@@ -61,7 +61,7 @@ describe('Pending payment job lifecycle', () => {
       unusedDependency, unusedDependency, unusedDependency, unusedDependency, unusedDependency, unusedDependency,
       unusedDependency, unusedDependency,
       { prepararPagamentoAgrupadosPendentes: group, prepararPagamentoAgrupadosGuardadorPendentes: group, prepararPagamentoAgrupadosGratuidade: group } as any,
-      remittance as any, unusedDependency, unusedDependency, unusedDependency, unusedDependency, unusedDependency, unusedDependency, unusedDependency,
+      remittance as any, unusedDependency, unusedDependency, unusedDependency, unusedDependency, unusedDependency, unusedDependency, unusedDependency, unusedDependency,
     );
 
     if (kind === 'guardador') {

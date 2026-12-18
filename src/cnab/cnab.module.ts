@@ -264,6 +264,7 @@ import { ProximoPagamentoRepository } from './novo-remessa/repository/proximo-pa
     PagamentoPendenteGratuidadeService
   ],
   exports: [
+    TransferenciaPreparoService,
     CnabService, //
     HeaderArquivoRepository,
     HeaderArquivoService,

@@ -39,6 +39,7 @@ import { DistributedLockService } from '../cnab/novo-remessa/service/distributed
 import { nextFriday, nextThursday, previousFriday, isFriday, isThursday } from 'date-fns';
 import { BigqueryTransacaoService } from 'src/bigquery/services/bigquery-transacao.service';
 import { formatDateISODate } from 'src/utils/date-utils';
+import { TransferenciaPreparoService } from 'src/cnab/transferencia-arrecadacao/transferencia-preparo.service';
 
 /**
  * Enum CronJobServicesJobs
@@ -61,7 +62,8 @@ export enum CronJobsEnum {
   sendAdminFraudAlert = 'sendAdminFraudAlert',
   syncWeeklyAgentUsers = 'syncWeeklyAgentUsers',
   syncWeeklyAgentUsers2 = 'syncWeeklyAgentUsers2',
-  sincronizarEAgruparOrdensPagamentoGuardador = 'sincronizarEAgruparOrdensPagamentoGuardador'
+  sincronizarEAgruparOrdensPagamentoGuardador = 'sincronizarEAgruparOrdensPagamentoGuardador',
+  transferenciaArrecadacao = 'transferenciaArrecadacao',
 }
 interface ICronJob {
   name: string;
@@ -105,6 +107,7 @@ export class CronJobsService {
     private distributedLockService: DistributedLockService,
     private agentesSyncService: AgentesSyncService,
     private pagamentoConsorcioService: PagamentoConsorcioService,
+    private transferenciaPreparoService: TransferenciaPreparoService,
   ) { }
 
   onModuleInit() {
@@ -321,6 +324,23 @@ export class CronJobsService {
             THIS_CLASS_WITH_METHOD,
           )).getValueAsString(),
           onTick: async () => await this.sendAdminFraudAlert(),
+        },
+      },
+      {
+        /**
+         * Prepara a transferência da conta Arrecadação para Bilhetagem e Rotativo (ADR 0026).
+         * Só prepara: nada é enviado ao banco sem a aprovação na tela.
+         *
+         * Padrão: segunda e quinta, 19:00 BRT (GMT-3) = 22:00 GMT.
+         */
+        name: CronJobsEnum.transferenciaArrecadacao,
+        cronJobParameters: {
+          cronTime: (await this.settingsService.getOneBySettingData(
+            appSettings.any__transferencia_arrecadacao_cronjob,
+            true,
+            THIS_CLASS_WITH_METHOD,
+          )).getValueAsString(),
+          onTick: async () => await this.transferenciaArrecadacao(),
         },
       },
       // {
@@ -575,6 +595,10 @@ export class CronJobsService {
           setting: appSettings.any__mail_admin_fraud_cronjob,
           cronJob: CronJobsEnum.sendAdminFraudAlert,
         },
+        {
+          setting: appSettings.any__transferencia_arrecadacao_cronjob,
+          cronJob: CronJobsEnum.transferenciaArrecadacao,
+        },
       ];
       for (const setting of cronjobSettings) {
         await this.handleCronjobSettings(setting, METHOD);
@@ -661,6 +685,21 @@ export class CronJobsService {
     } catch (error) {
       this.logger.error(`Erro ao executar tarefa, abortando. - ${error}`, error?.stack, METHOD);
       return HttpStatus.INTERNAL_SERVER_ERROR;
+    }
+  }
+
+  /** Prepares the Arrecadação transfer of the cycle that ended. Never approves, takes an NSA or sends a file. */
+  async transferenciaArrecadacao() {
+    const METHOD = this.transferenciaArrecadacao.name;
+    try {
+      const habilitado = await this.settingsService.getOneBySettingData(appSettings.any__transferencia_arrecadacao_job_habilitado, true, METHOD);
+      if (!habilitado.getValueAsBoolean()) {
+        this.logger.log(`Tarefa ignorada pois 'setting.${appSettings.any__transferencia_arrecadacao_job_habilitado.name}' = 'false'.`, METHOD);
+        return;
+      }
+      await this.transferenciaPreparoService.prepararAutomatico();
+    } catch (error) {
+      this.logger.error('Erro ao preparar a transferência Arrecadação.', error?.stack, METHOD);
     }
   }
 
