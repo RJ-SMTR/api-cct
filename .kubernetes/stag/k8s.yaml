@@ -23,6 +23,11 @@ spec:
           image: gcr.io/PROJECT_ID/IMAGE:TAG
           ports:
             - containerPort: 3000
+          # Staging must never send a remessa the bank processes: the file goes to /backup/remessa-teste,
+          # the CNAB header says "teste" and the test NSA is used. Container env wins over the image's .env.
+          env:
+            - name: SFTP_REMESSA_MODO_TESTE
+              value: "true"
           # resources:
           #   limits:
           #     cpu: 500m
