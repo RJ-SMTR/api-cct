@@ -33,6 +33,12 @@ export class TransferenciaArrecadacaoController {
     return this.consultaService.consultar(data);
   }
 
+  @Get('detalhamento')
+  @ApiQuery({ name: 'data', required: false, description: 'Any day of the cycle (YYYY-MM-DD). Default: today.' })
+  detalhamento(@Query('data') data?: string) {
+    return this.consultaService.detalhamento(data);
+  }
+
   @Get('historico')
   historico() {
     return this.consultaService.historico();
@@ -42,6 +48,12 @@ export class TransferenciaArrecadacaoController {
   @HttpCode(HttpStatus.OK)
   preparar(@Body() dto: PrepararTransferenciaDto, @Req() req: any) {
     return this.preparoService.preparar(dto.data, { userId: Number(req.user.id) });
+  }
+
+  @Post('preparos/:id/limpar')
+  @HttpCode(HttpStatus.OK)
+  limpar(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    return this.preparoService.limpar(id, { userId: Number(req.user.id) });
   }
 
   @Post('preparos/:id/aprovar')

@@ -13,6 +13,7 @@ describe('TransferenciaCalculoService', () => {
     guardador?: Record<string, { userId: number; dataOrdem: string; valor: string }[]>;
     transferido?: Partial<Record<'bilhetagem' | 'rotativo', Record<string, number>>>;
     primeiro?: string | null;
+    grupos?: object[];
   }) => {
     const proximoPagamento = {
       proximoPagamento: jest.fn(({ data }: { data: string }) => {
@@ -21,7 +22,7 @@ describe('TransferenciaCalculoService', () => {
           ciclo: { dataInicio: ciclo.dataInicio, dataFim: ciclo.dataFim },
           dataPagamento: cenario.pagamento?.[ciclo.dataInicio] ?? ciclo.dataPagamento,
           contas: [
-            { conta: 'bilhetagem', totalComDesconto: cenario.bilhetagem?.[ciclo.dataInicio] ?? 0 },
+            { conta: 'bilhetagem', totalComDesconto: cenario.bilhetagem?.[ciclo.dataInicio] ?? 0, grupos: cenario.grupos ?? [] },
             { conta: 'cett', totalComDesconto: 999999 },
           ],
         });
@@ -115,5 +116,56 @@ describe('TransferenciaCalculoService', () => {
     const { service, proximoPagamento } = build({});
     proximoPagamento.proximoPagamento.mockRejectedValueOnce(new Error('cadastro de descontos ilegível'));
     await expect(service.calcular('2026-12-18', '2026-12-21')).rejects.toThrow('cadastro de descontos ilegível');
+  });
+
+  describe('detalhar', () => {
+    const grupo = (nome: string, total: number, retido: number, descontos: object[] = []) => ({
+      grupo: nome,
+      tipo: 'consorcio',
+      total,
+      agrupado: total,
+      ordens: 3,
+      retido,
+      debitoAParte: 0,
+      foraDaRemessa: false,
+      descontos,
+      totalComDesconto: Math.round((total - retido) * 100) / 100,
+    });
+
+    it('lists each Bilhetagem group with its discounts and each Rotativo day, in cents, adding up to the "necessário"', async () => {
+      const { service, proximoPagamento, repository } = build({
+        bilhetagem: { '2026-12-18': 1450.5 },
+        pagamento: { '2026-12-18': '2026-12-23' },
+        grupos: [
+          grupo('Internorte', 1000.25, 100, [{ descontoId: 9, descritivo: 'Acordo', efeito: 'reter', forma: 'fixo', quantia: 100, valor: 100 }]),
+          { ...grupo('VLT', 550.25, 0), tipo: 'modal' },
+        ],
+        guardador: { '2026-12-18': [{ userId: 1, dataOrdem: '2026-12-19', valor: '10.004' }] },
+      });
+      const detalhe = await service.detalhar('2026-12-20');
+      expect(proximoPagamento.proximoPagamento).toHaveBeenCalledWith({ data: '2026-12-20' });
+      expect(repository.linhasGuardador).toHaveBeenCalledWith('2026-12-18', '2026-12-21');
+      expect(detalhe.ciclo).toEqual({ dataInicio: '2026-12-18', dataFim: '2026-12-21', dataPagamento: '2026-12-23' });
+      expect(detalhe.bilhetagem.necessario).toBe(145050);
+      expect(detalhe.bilhetagem.grupos).toEqual([
+        expect.objectContaining({ grupo: 'Internorte', tipo: 'consorcio', total: 100025, retido: 10000, necessario: 90025, descontos: [expect.objectContaining({ descontoId: 9, valor: 10000, quantia: 100 })] }),
+        expect.objectContaining({ grupo: 'VLT', tipo: 'modal', total: 55025, retido: 0, necessario: 55025, descontos: [] }),
+      ]);
+      expect(detalhe.bilhetagem.grupos.reduce((s, g) => s + g.necessario, 0)).toBe(detalhe.bilhetagem.necessario);
+      expect(detalhe.rotativo).toEqual({ necessario: 1000, dias: [{ data: '2026-12-19', guardadores: 1, centavos: 1000 }] });
+    });
+
+    it('keeps a discount with nothing taken as null', async () => {
+      const { service } = build({ grupos: [grupo('Santa Cruz', 0, 0, [{ descontoId: 1, descritivo: 'x', efeito: 'reter', forma: 'fixo', quantia: 50, valor: null }])] });
+      const { bilhetagem } = await service.detalhar('2026-12-18');
+      expect(bilhetagem.grupos[0].descontos[0].valor).toBeNull();
+    });
+
+    it('rejects an invalid date with 400 before querying', async () => {
+      const { service, proximoPagamento } = build({});
+      const erro = await service.detalhar('2026-02-30').catch((e) => e);
+      expect(erro.getStatus()).toBe(HttpStatus.BAD_REQUEST);
+      expect(proximoPagamento.proximoPagamento).not.toHaveBeenCalled();
+    });
   });
 });
