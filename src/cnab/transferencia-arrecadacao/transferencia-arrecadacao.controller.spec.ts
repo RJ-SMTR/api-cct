@@ -17,8 +17,8 @@ describe('TransferenciaArrecadacaoController', () => {
   let app: INestApplication;
   let perfil: RoleEnum;
   let personalizadas: Map<string, number[]>;
-  const consulta = { consultar: jest.fn(), historico: jest.fn() };
-  const preparo = { preparar: jest.fn() };
+  const consulta = { consultar: jest.fn(), historico: jest.fn(), detalhamento: jest.fn() };
+  const preparo = { preparar: jest.fn(), limpar: jest.fn() };
   const aprovacao = { aprovar: jest.fn() };
 
   beforeAll(async () => {
@@ -91,6 +91,25 @@ describe('TransferenciaArrecadacaoController', () => {
     expect(body.error).toMatch(/valor a transferir/);
   });
 
+  it('GET detalhamento returns the breakdown for the given date', async () => {
+    consulta.detalhamento.mockResolvedValue({ bilhetagem: { necessario: 1, grupos: [] } });
+    const { body } = await http().get(`${URL}/detalhamento`).query({ data: '2026-12-20' }).expect(200);
+    expect(body).toEqual({ bilhetagem: { necessario: 1, grupos: [] } });
+    expect(consulta.detalhamento).toHaveBeenCalledWith('2026-12-20');
+  });
+
+  it('POST limpar clears the preparo as the logged user', async () => {
+    preparo.limpar.mockResolvedValue({ id: 77, situacao: 'cancelado' });
+    const { body } = await http().post(`${URL}/preparos/77/limpar`).expect(200);
+    expect(body).toEqual({ id: 77, situacao: 'cancelado' });
+    expect(preparo.limpar).toHaveBeenCalledWith(77, { userId: 7 });
+  });
+
+  it('POST limpar passes on the 409 of a preparo already sent', async () => {
+    preparo.limpar.mockRejectedValue(new HttpException({ error: 'O preparo está enviado e não pode ser limpo.' }, HttpStatus.CONFLICT));
+    await http().post(`${URL}/preparos/77/limpar`).expect(409);
+  });
+
   it('POST aprovar sends the user and the role to the approval (ARR-23)', async () => {
     aprovacao.aprovar.mockResolvedValue({ id: 77, situacao: 'enviado' });
     await http().post(`${URL}/preparos/77/aprovar`).expect(200);
@@ -110,7 +129,10 @@ describe('TransferenciaArrecadacaoController', () => {
       await http().get(URL).expect(403);
       await http().post(`${URL}/preparos`).send({ data: '2026-12-20' }).expect(403);
       await http().post(`${URL}/preparos/77/aprovar`).expect(403);
+      await http().get(`${URL}/detalhamento`).expect(403);
+      await http().post(`${URL}/preparos/77/limpar`).expect(403);
       expect(preparo.preparar).not.toHaveBeenCalled();
+      expect(preparo.limpar).not.toHaveBeenCalled();
       expect(aprovacao.aprovar).not.toHaveBeenCalled();
     },
   );

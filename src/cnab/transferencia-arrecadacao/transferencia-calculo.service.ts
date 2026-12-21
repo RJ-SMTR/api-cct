@@ -4,11 +4,30 @@ import { centavos } from '../novo-remessa/service/desconto-consorcio.utils';
 import { ProximoPagamentoService } from '../novo-remessa/service/proximo-pagamento.service';
 import { cicloDoDia, hojeEmBrasilia } from '../novo-remessa/service/proximo-pagamento.utils';
 import { TransferenciaArrecadacaoRepository } from './transferencia-arrecadacao.repository';
-import { ContaCalculada, ContaTransferencia, ValoresCiclo, calcularConta, ciclosAnteriores, valorRotativoCentavos } from './transferencia-arrecadacao.utils';
+import { GrupoProximoPagamento } from '../novo-remessa/service/proximo-pagamento.utils';
+import { ContaCalculada, ContaTransferencia, RotativoDia, ValoresCiclo, calcularConta, ciclosAnteriores, rotativoPorDia, valorRotativoCentavos } from './transferencia-arrecadacao.utils';
 
 export interface CalculoCiclo {
   ciclo: CicloPagamento;
   contas: Record<ContaTransferencia, ContaCalculada>;
+}
+
+/**
+ * One consórcio or modal of the Bilhetagem account; `total`, `retido`, `debitoAParte`, `necessario` and each discount's
+ * `valor` in cents (`quantia` stays as the discount was registered).
+ */
+export interface GrupoDetalhamento extends Pick<GrupoProximoPagamento, 'grupo' | 'tipo' | 'ordens' | 'foraDaRemessa' | 'descontos'> {
+  total: number;
+  retido: number;
+  debitoAParte: number;
+  necessario: number;
+}
+
+/** What makes up the "necessário" of each account in a cycle, in cents; the parts add up to `necessario`. */
+export interface DetalhamentoCiclo {
+  ciclo: CicloPagamento;
+  bilhetagem: { necessario: number; grupos: GrupoDetalhamento[] };
+  rotativo: { necessario: number; dias: RotativoDia[] };
 }
 
 /** What one cycle needs in each account, in cents. */
@@ -52,6 +71,34 @@ export class TransferenciaCalculoService {
       contas[conta] = calcularConta({ ciclo: valores(atual), anteriores: anteriores.map(valores) });
     }
     return { ciclo: atual.ciclo, contas };
+  }
+
+  /** The "necessário" of each account of the cycle containing `data`, split into what adds up to it (ARR-06, ARR-07). */
+  async detalhar(data: string): Promise<DetalhamentoCiclo> {
+    validarData(data);
+    const ciclo = cicloDoDia(data);
+    const [proximo, linhas] = await Promise.all([
+      this.proximoPagamentoService.proximoPagamento({ data }),
+      this.repository.linhasGuardador(ciclo.dataInicio, ciclo.dataFim),
+    ]);
+    const conta = proximo.contas.find((c) => c.conta === 'bilhetagem');
+    const grupos = (conta?.grupos ?? []).map(({ grupo, tipo, ordens, foraDaRemessa, total, retido, debitoAParte, totalComDesconto, descontos }) => ({
+      grupo,
+      tipo,
+      ordens,
+      foraDaRemessa,
+      descontos: descontos.map((d) => ({ ...d, valor: d.valor === null ? null : centavos(d.valor) })),
+      total: centavos(total),
+      retido: centavos(retido),
+      debitoAParte: centavos(debitoAParte),
+      necessario: centavos(totalComDesconto),
+    }));
+    const dias = rotativoPorDia(linhas);
+    return {
+      ciclo: { ...ciclo, dataPagamento: proximo.dataPagamento },
+      bilhetagem: { necessario: centavos(conta?.totalComDesconto ?? 0), grupos },
+      rotativo: { necessario: dias.reduce((soma, d) => soma + d.centavos, 0), dias },
+    };
   }
 
   private async necessario(data: string): Promise<NecessarioCiclo> {

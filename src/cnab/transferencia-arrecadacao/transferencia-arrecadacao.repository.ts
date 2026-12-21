@@ -216,6 +216,22 @@ export class TransferenciaArrecadacaoRepository {
     return preparo ?? null;
   }
 
+  /**
+   * "Limpar preparo" on the screen: locks the preparo and cancels it only while it waits for approval, recording who
+   * cleared it. Returns the situation found, or null when the preparo does not exist; nothing changes unless it was waiting.
+   */
+  async limpar(id: number, userId: number): Promise<SituacaoPreparo | null> {
+    return this.dataSource.transaction(async (manager) => {
+      const preparo = await this.travarPreparo(manager, id);
+      if (!preparo) return null;
+      if (preparo.situacao === 'aguardandoAprovacao') {
+        const [usuario] = await manager.query(`SELECT "fullName" FROM public."user" WHERE id = $1`, [userId]);
+        await this.cancelarAguardando(manager, `p.id = $1`, [id], `Preparo limpo por ${usuario?.fullName || `usuário ${userId}`}`);
+      }
+      return preparo.situacao;
+    });
+  }
+
   /** Cancels a preparo that is still waiting for approval, with the reason (ARR-29). */
   async cancelar(id: number, motivo: string, manager: EntityManager = this.dataSource.manager): Promise<void> {
     await this.cancelarAguardando(manager, `p.id = $1`, [id], motivo);

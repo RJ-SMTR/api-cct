@@ -48,16 +48,30 @@ function emUnidades(valor: number | string): number {
  * as `ROUND(SUM(valorRepasseGuardador), 2)`, so rounding happens per guardador and day (half up) and only then adds up.
  */
 export function valorRotativoCentavos(linhas: LinhaGuardador[]): number {
-  const porGuardadorEDia = new Map<string, number>();
+  return rotativoPorDia(linhas).reduce((soma, dia) => soma + dia.centavos, 0);
+}
+
+/** One day of the Rotativo amount: how many guardadores were paid and the sum of their rounded amounts, in cents. */
+export interface RotativoDia {
+  data: string;
+  guardadores: number;
+  centavos: number;
+}
+
+/** The Rotativo amount split per order day, rounded as `valorRotativoCentavos`; the days add up to that total. */
+export function rotativoPorDia(linhas: LinhaGuardador[]): RotativoDia[] {
+  const porGuardadorEDia = new Map<string, { data: string; unidades: number }>();
   for (const linha of linhas) {
     const chave = `${linha.userId}|${linha.dataOrdem}`;
-    porGuardadorEDia.set(chave, (porGuardadorEDia.get(chave) ?? 0) + emUnidades(linha.valor));
+    const atual = porGuardadorEDia.get(chave) ?? { data: linha.dataOrdem, unidades: 0 };
+    porGuardadorEDia.set(chave, { data: atual.data, unidades: atual.unidades + emUnidades(linha.valor) });
   }
-  let total = 0;
-  for (const unidades of porGuardadorEDia.values()) {
-    total += Math.floor((unidades + CENTAVO / 2) / CENTAVO);
+  const dias = new Map<string, RotativoDia>();
+  for (const { data, unidades } of porGuardadorEDia.values()) {
+    const dia = dias.get(data) ?? { data, guardadores: 0, centavos: 0 };
+    dias.set(data, { data, guardadores: dia.guardadores + 1, centavos: dia.centavos + Math.floor((unidades + CENTAVO / 2) / CENTAVO) });
   }
-  return total;
+  return [...dias.values()].sort((a, b) => a.data.localeCompare(b.data));
 }
 
 /** Amounts of one account in one cycle, in cents. `jaTransferido` counts parcels in enviando/enviado/efetivado. */

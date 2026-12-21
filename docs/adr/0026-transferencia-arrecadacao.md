@@ -80,8 +80,12 @@ Master TI e pode ser liberada em Permissão de Usuários. Endpoints em `/v1/paga
 
 - `GET ?data=`: valores do ciclo e o preparo atual;
 - `GET /historico`;
+- `GET /detalhamento?data=`: o que soma o "necessário" de cada conta, em centavos. Para a Bilhetagem, cada consórcio
+  e modal com os descontos aplicados; para o Rotativo, cada dia com a quantidade de guardadores;
 - `POST /preparos`;
-- `POST /preparos/:id/aprovar`.
+- `POST /preparos/:id/limpar`: o botão "Limpar preparo". Cancela um preparo em `aguardandoAprovacao` e grava no motivo
+  quem limpou. Um preparo em outra situação responde 409;
+- `POST /preparos/:id/aprovar`: o botão "Gerar remessa".
 
 ## Alternativas descartadas
 

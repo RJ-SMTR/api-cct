@@ -1,4 +1,4 @@
-import { calcularConta, ciclosAnteriores, cicloParaPreparoAutomatico, diferencasDeAprovacao, isContaPlaceholder, valorRotativoCentavos } from './transferencia-arrecadacao.utils';
+import { calcularConta, ciclosAnteriores, cicloParaPreparoAutomatico, diferencasDeAprovacao, isContaPlaceholder, rotativoPorDia, valorRotativoCentavos } from './transferencia-arrecadacao.utils';
 
 describe('transferencia-arrecadacao.utils', () => {
   describe('cicloParaPreparoAutomatico (ARR-13)', () => {
@@ -47,6 +47,29 @@ describe('transferencia-arrecadacao.utils', () => {
 
     it('honours a smaller limit', () => {
       expect(ciclosAnteriores(ciclo, 2).map((c) => c.dataInicio)).toEqual(['2026-12-15', '2026-12-11']);
+    });
+  });
+
+  describe('rotativoPorDia', () => {
+    it('splits the Rotativo per day, counting guardadores, and the days add up to valorRotativoCentavos', () => {
+      const linhas = [
+        { userId: 2, dataOrdem: '2026-12-20', valor: '5.005' },
+        { userId: 1, dataOrdem: '2026-12-18', valor: '10.004' },
+        { userId: 1, dataOrdem: '2026-12-18', valor: '0.002' },
+        { userId: 3, dataOrdem: '2026-12-18', valor: 1.5 },
+        { userId: 1, dataOrdem: '2026-12-19', valor: '10.004' },
+      ];
+      const dias = rotativoPorDia(linhas);
+      expect(dias).toEqual([
+        { data: '2026-12-18', guardadores: 2, centavos: 1001 + 150 },
+        { data: '2026-12-19', guardadores: 1, centavos: 1000 },
+        { data: '2026-12-20', guardadores: 1, centavos: 501 },
+      ]);
+      expect(dias.reduce((s, d) => s + d.centavos, 0)).toBe(valorRotativoCentavos(linhas));
+    });
+
+    it('gives no days without orders', () => {
+      expect(rotativoPorDia([])).toEqual([]);
     });
   });
 

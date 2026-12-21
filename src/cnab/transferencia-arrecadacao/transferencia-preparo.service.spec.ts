@@ -27,6 +27,7 @@ describe('TransferenciaPreparoService', () => {
       pagadores: jest.fn((ids: number[]) => Promise.resolve((cenario.destinos ?? [1, 3]).filter((id) => ids.includes(id)).map((id) => ({ id })))),
       gravarPreparo: jest.fn(() => Promise.resolve(77)),
       preparoPorId: jest.fn((id: number) => Promise.resolve({ id, situacao: 'aguardandoAprovacao' })),
+      limpar: jest.fn((): Promise<string | null> => Promise.resolve('aguardandoAprovacao')),
     };
     return { service: new TransferenciaPreparoService(calculo as any, repository as any), calculo, repository };
   };
@@ -137,6 +138,28 @@ describe('TransferenciaPreparoService', () => {
       const { service, calculo } = build();
       calculo.calcular.mockRejectedValueOnce(new Error('banco fora'));
       await expect(service.prepararAutomatico('2026-12-21')).rejects.toBeInstanceOf(HttpException);
+    });
+  });
+
+  describe('limpar', () => {
+    it('cancels a preparo waiting for approval as the logged user and returns it', async () => {
+      const { service, repository } = build();
+      repository.preparoPorId.mockResolvedValueOnce({ id: 77, situacao: 'cancelado' } as any);
+      await expect(service.limpar(77, { userId: 7 })).resolves.toEqual({ id: 77, situacao: 'cancelado' });
+      expect(repository.limpar).toHaveBeenCalledWith(77, 7);
+    });
+
+    it('answers 404 for an unknown preparo', async () => {
+      const { service, repository } = build();
+      repository.limpar.mockResolvedValueOnce(null);
+      expect(await status(service.limpar(77, { userId: 7 }))).toBe(HttpStatus.NOT_FOUND);
+    });
+
+    it.each(['enviando', 'enviado', 'erroEnvio', 'cancelado'])('answers 409 for a preparo already %s', async (situacao) => {
+      const { service, repository } = build();
+      repository.limpar.mockResolvedValueOnce(situacao);
+      expect(await status(service.limpar(77, { userId: 7 }))).toBe(HttpStatus.CONFLICT);
+      expect(repository.preparoPorId).not.toHaveBeenCalled();
     });
   });
 });
