@@ -9,7 +9,7 @@ import { DataSource } from 'typeorm';
 import { hojeEmBrasilia } from '../novo-remessa/service/proximo-pagamento.utils';
 import { TransferenciaCalculoService } from './transferencia-calculo.service';
 import { PreparoRegistro, TransferenciaArrecadacaoRepository, TransferenciaEnviando } from './transferencia-arrecadacao.repository';
-import { CONTAS_TRANSFERENCIA, DiferencaAprovacao, diferencasDeAprovacao, isContaPlaceholder } from './transferencia-arrecadacao.utils';
+import { CONTAS_TRANSFERENCIA, DiferencaAprovacao, diferencasDeAprovacao, pendenciaCadastroArrecadacao } from './transferencia-arrecadacao.utils';
 import { montarCnabTransferencia } from './transferencia-cnab.utils';
 
 /** Roles that may approve, whatever screen access was granted (ARR-31). */
@@ -53,9 +53,9 @@ export class TransferenciaAprovacaoService {
       if (preparo.situacao !== 'aguardandoAprovacao') {
         throw new HttpException({ error: `O preparo está ${preparo.situacao} e não pode ser aprovado.` }, HttpStatus.CONFLICT);
       }
-      const arrecadacao = await this.repository.pagadorArrecadacao();
-      if (!arrecadacao || isContaPlaceholder(arrecadacao.conta)) {
-        throw new HttpException({ error: 'A conta Arrecadação ainda não tem os dados bancários cadastrados.' }, HttpStatus.UNPROCESSABLE_ENTITY);
+      const pendencia = pendenciaCadastroArrecadacao(await this.repository.pagadorArrecadacao());
+      if (pendencia) {
+        throw new HttpException({ error: pendencia }, HttpStatus.UNPROCESSABLE_ENTITY);
       }
       if (preparo.dataPagamento < hoje) {
         throw new HttpException(

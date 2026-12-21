@@ -133,6 +133,7 @@ describe('TransferenciaAprovacaoService', () => {
 
   it.each([
     ['the Arrecadação account is a placeholder', { arrecadacao: { ...ARRECADACAO, conta: '000000000000' } }, '2026-12-21'],
+    ['the Arrecadação account has no CPF/CNPJ', { arrecadacao: { ...ARRECADACAO, cpfCnpj: '' } }, '2026-12-21'],
     ['the payment date has passed', {}, '2026-12-23'],
   ])('refuses with 422 without taking an NSA when %s (ARR-32)', async (_caso, cenario, hoje) => {
     const { service, eventos } = build(cenario);
