@@ -63,6 +63,19 @@ export class TransferenciaPreparoService {
     return this.repository.preparoPorId(id);
   }
 
+  /** "Limpar preparo": cancels a preparo still waiting for approval; one already sent or cancelled answers 409. */
+  async limpar(id: number, autor: { userId: number }): Promise<PreparoRegistro | null> {
+    const situacao = await this.repository.limpar(id, autor.userId);
+    if (situacao === null) {
+      throw new HttpException({ error: 'Preparo não encontrado.' }, HttpStatus.NOT_FOUND);
+    }
+    if (situacao !== 'aguardandoAprovacao') {
+      throw new HttpException({ error: `O preparo está ${situacao} e não pode ser limpo.` }, HttpStatus.CONFLICT);
+    }
+    this.logger.log(`Transferência Arrecadação: preparo ${id} limpo pelo usuário ${autor.userId}.`);
+    return this.repository.preparoPorId(id);
+  }
+
   /** Called by the job: prepares the cycle that has ended and is still unpaid; a 422 is only logged (ARR-13, 18, 19). */
   async prepararAutomatico(hoje: string = hojeEmBrasilia()): Promise<void> {
     const ciclo = cicloParaPreparoAutomatico(hoje);
