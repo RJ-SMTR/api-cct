@@ -1,4 +1,4 @@
-import { calcularConta, ciclosAnteriores, cicloParaPreparoAutomatico, diferencasDeAprovacao, isContaPlaceholder, rotativoPorDia, valorRotativoCentavos } from './transferencia-arrecadacao.utils';
+import { calcularConta, ciclosAnteriores, cicloParaPreparoAutomatico, diferencasDeAprovacao, isContaPlaceholder, pendenciaCadastroArrecadacao, rotativoPorDia, valorRotativoCentavos } from './transferencia-arrecadacao.utils';
 
 describe('transferencia-arrecadacao.utils', () => {
   describe('cicloParaPreparoAutomatico (ARR-13)', () => {
@@ -200,6 +200,21 @@ describe('transferencia-arrecadacao.utils', () => {
         { conta: 'rotativo', preparado: 200, recalculado: 0 },
       ]);
       expect(diferencasDeAprovacao([], [{ conta: 'rotativo', centavos: 300 }])).toEqual([{ conta: 'rotativo', preparado: 0, recalculado: 300 }]);
+    });
+  });
+
+  describe('pendenciaCadastroArrecadacao (ARR-19, ARR-32)', () => {
+    it('blocks a missing payer or a placeholder account first', () => {
+      expect(pendenciaCadastroArrecadacao(null)).toMatch(/dados bancários/);
+      expect(pendenciaCadastroArrecadacao({ conta: '000000000000', cpfCnpj: null })).toMatch(/dados bancários/);
+    });
+
+    it.each([null, '', '   ', '00000000000000'])('blocks the CPF/CNPJ %p, which goes into the CNAB header', (cpfCnpj) => {
+      expect(pendenciaCadastroArrecadacao({ conta: '000611112222', cpfCnpj })).toBe('A conta Arrecadação ainda não tem o CPF/CNPJ cadastrado.');
+    });
+
+    it('lets a complete registration through', () => {
+      expect(pendenciaCadastroArrecadacao({ conta: '000611112222', cpfCnpj: '546037000110' })).toBeNull();
     });
   });
 

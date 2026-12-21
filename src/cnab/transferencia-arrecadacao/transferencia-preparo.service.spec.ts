@@ -13,7 +13,7 @@ const conta = (aTransferir: number, parcelas = aTransferir > 0 ? [{ cicloInicioO
 });
 
 const CICLO = { dataInicio: '2026-12-18', dataFim: '2026-12-21', dataPagamento: '2026-12-22' };
-const ARRECADACAO = { id: 4, conta: '000611112222', nomeEmpresa: 'ARRECADACAO' };
+const ARRECADACAO = { id: 4, conta: '000611112222', nomeEmpresa: 'ARRECADACAO', cpfCnpj: '546037000110' };
 
 describe('TransferenciaPreparoService', () => {
   const build = (cenario: { bilhetagem?: ContaCalculada; rotativo?: ContaCalculada; arrecadacao?: object | null; destinos?: number[]; ciclo?: typeof CICLO } = {}) => {
@@ -79,6 +79,8 @@ describe('TransferenciaPreparoService', () => {
     it.each([
       ['missing', null],
       ['with the placeholder account', { ...ARRECADACAO, conta: '000000000000' }],
+      ['without CPF/CNPJ', { ...ARRECADACAO, cpfCnpj: null }],
+      ['with an all-zero CPF/CNPJ', { ...ARRECADACAO, cpfCnpj: '00000000000000' }],
     ])('refuses with 422 when the Arrecadação payer is %s, before computing (ARR-19)', async (_caso, arrecadacao) => {
       const { service, repository, calculo } = build({ arrecadacao });
       expect(await status(service.preparar('2026-12-20', { userId: 9 }, '2026-12-21'))).toBe(HttpStatus.UNPROCESSABLE_ENTITY);
