@@ -92,7 +92,7 @@ describe('proximo-pagamento.utils', () => {
         { grupo: 'VLT', tipo: 'consorcio', total: 1000.01, agrupado: 0, ordens: 3, retido: 0, debitoAParte: 0, foraDaRemessa: false, descontos: [], totalComDesconto: 1000.01 },
         { grupo: 'STPC', tipo: 'modal', total: 250.1, agrupado: 250.1, ordens: 40, retido: 0, debitoAParte: 0, foraDaRemessa: false, descontos: [], totalComDesconto: 250.1 },
       ]);
-      expect(bilhetagem.grupos).toHaveLength(11);
+      expect(bilhetagem.grupos).toHaveLength(12);
       expect(bilhetagem.grupos[3]).toEqual({ grupo: 'GTU', tipo: 'consorcio', total: 0, agrupado: 0, ordens: 0, retido: 0, debitoAParte: 0, foraDaRemessa: false, descontos: [], totalComDesconto: 0 });
       expect(cett.grupos.map((g) => g.grupo)).toEqual(['STPL', 'STPC', 'TEC']);
     });

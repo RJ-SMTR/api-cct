@@ -13,6 +13,7 @@ export const CONSORCIOS: readonly string[] = [
   'STPL',
   'TEC',
   'GTU',
+  'JAE',
 ];
 
 // CPFs/CNPJs institucionais dos consórcios (NOT_CPF_FILTER em novo-remessa-query-builder.ts) -

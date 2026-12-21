@@ -3,6 +3,12 @@ import { HttpException } from '@nestjs/common';
 import { PagamentoConsorcioService } from './pagamento-consorcio.service';
 
 describe('PagamentoConsorcioService', () => {
+  // O CustomLogger soma global.__localTzOffset ao timestamp; fora do bootstrap fica indefinido.
+  beforeAll(() => {
+    (global as any).__localTzOffset = (global as any).__localTzOffset ?? 0;
+  });
+
+
   const INICIO = new Date('2099-01-06T00:00:00.000Z');
   const FIM = new Date('2099-01-08T23:59:59.999Z');
   const vigente = { id: 3, descontoId: 3, consorcio: 'Intersul', efeito: 'retido', forma: 'percentual', quantia: '5.00', descritivo: 'Desconto judicial' };

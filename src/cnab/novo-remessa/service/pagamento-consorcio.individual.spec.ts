@@ -33,7 +33,7 @@ describe('PagamentoConsorcioService: pagamento de um consórcio só', () => {
   it('sem escolha, prepara todos menos o Metrô', async () => {
     const m = montar();
     await m.servico.prepararPagamentos(INICIO, FIM);
-    expect(m.agrupado.prepararPagamentoAgrupados.mock.calls[0][4]).toHaveLength(9);
+    expect(m.agrupado.prepararPagamentoAgrupados.mock.calls[0][4]).toHaveLength(10);
     expect(m.remessa.prepararRemessa.mock.calls[0][3]).not.toContain('Metrô');
     expect(m.repo.consorciosAguardandoEnvio).not.toHaveBeenCalled();
   });
@@ -59,7 +59,7 @@ describe('PagamentoConsorcioService: pagamento de um consórcio só', () => {
     const m = montar();
     await m.servico.prepararPagamentos(INICIO, FIM);
     const consorcios = m.agrupado.getOrdens.mock.calls[0][2];
-    expect(consorcios).toHaveLength(9);
+    expect(consorcios).toHaveLength(10);
     expect(consorcios).not.toContain('Metrô');
   });
 

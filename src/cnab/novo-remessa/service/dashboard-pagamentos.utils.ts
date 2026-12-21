@@ -16,7 +16,7 @@ export const NOME_CONTA: Record<ContaDashboard, string> = {
   cett: 'Conta CETT',
 };
 
-export const CONSORCIOS_BILHETAGEM = ['GTU', 'Intersul', 'Internorte', 'MobiRio', 'Santa Cruz', 'Transcarioca', 'TUSE', 'VLT'];
+export const CONSORCIOS_BILHETAGEM = ['GTU', 'Intersul', 'Internorte', 'JAE', 'MobiRio', 'Santa Cruz', 'Transcarioca', 'TUSE', 'VLT'];
 export const MODAIS_BILHETAGEM = ['STPC', 'STPL', 'TEC'];
 export const GRUPO_PAGAMENTO_UNICO = 'Pagamento único';
 export const GRUPO_GUARDADOR = 'Guardador';
@@ -45,6 +45,7 @@ export const sqlNormalizarGrupo = (expr: string) => `CASE UPPER(TRIM(${expr}))
     WHEN 'GTU' THEN 'GTU'
     WHEN 'INTERSUL' THEN 'Intersul'
     WHEN 'INTERNORTE' THEN 'Internorte'
+    WHEN 'JAE' THEN 'JAE'
     WHEN 'MOBIRIO' THEN 'MobiRio'
     WHEN 'MOBI-RIO BUM' THEN 'MobiRio'
     WHEN 'SANTA CRUZ' THEN 'Santa Cruz'

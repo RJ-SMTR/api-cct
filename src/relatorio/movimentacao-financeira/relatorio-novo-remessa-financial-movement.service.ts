@@ -101,7 +101,7 @@ export class RelatorioNovoRemessaFinancialMovementService {
   // ver novo-remessa-query-builder.ts) acabava restringindo a STPC/STPL/TEC mesmo com Consórcio =
   // Todos selecionado - a Movimentação Financeira ficava sem VLT e sem os consórcios comuns
   // (Internorte, Santa Cruz etc.), divergindo do total do Consolidado (achado 2026-11-04).
-  private readonly CONSORCIOS = ['VLT', 'Intersul', 'Transcarioca', 'Internorte', 'MobiRio', 'Santa Cruz', 'MOBI-Rio BUM', 'TUSE', 'STPC', 'STPL', 'TEC', 'GTU'];
+  private readonly CONSORCIOS = ['VLT', 'Intersul', 'Transcarioca', 'Internorte', 'MobiRio', 'Santa Cruz', 'MOBI-Rio BUM', 'TUSE', 'STPC', 'STPL', 'TEC', 'GTU', 'JAE'];
 
   // Mesma restrição que RelatorioNovoRemessaConsolidadoRepository.getQueryApagarVanzeiros aplica
   // para "Favorecido = Todos": só os modais pagos avulso (STPC/STPL/TEC), nunca um favorecido de

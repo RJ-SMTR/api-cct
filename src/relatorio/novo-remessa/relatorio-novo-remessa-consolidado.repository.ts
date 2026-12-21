@@ -20,7 +20,7 @@ export class RelatorioNovoRemessaConsolidadoRepository {
 
   private readonly MODAIS = ['STPC', 'STPL', 'TEC'];
 
-  private readonly CONSORCIOS = ['VLT', 'Intersul', 'Transcarioca', 'Internorte', 'MobiRio', 'Santa Cruz', 'MOBI-Rio BUM', 'TUSE', 'STPC', 'STPL', 'TEC', 'GTU'];
+  private readonly CONSORCIOS = ['VLT', 'Intersul', 'Transcarioca', 'Internorte', 'MobiRio', 'Santa Cruz', 'MOBI-Rio BUM', 'TUSE', 'STPC', 'STPL', 'TEC', 'GTU', 'JAE'];
 
   // Mesmo CASE usado nos headerQuery* abaixo para rotular "nome": o permitCode do usuário tem
   // prioridade sobre o nomeConsorcio/consorcio bruto do pagamento. O filtro de consorcioNome
