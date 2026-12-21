@@ -25,7 +25,7 @@ pagamento nem no casamento do retorno dos favorecidos. Do código existente, reu
 - o cálculo do "Próximo pagamento".
 
 **A Arrecadação é um `Pagador` achado por `chave = 'arrecadacao'`.** A migration cria a linha com agência e conta zeradas.
-Enquanto a conta for zerada, preparar e aprovar respondem 422. A conta real entra depois, por update, sem deploy.
+Enquanto a conta for zerada, ou o CPF/CNPJ estiver vazio, preparar e aprovar respondem 422. O CPF/CNPJ vai no header do arquivo CNAB. A conta real entra depois, por update, sem deploy.
 
 **Duas etapas, preparar e aprovar.**
 

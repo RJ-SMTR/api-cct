@@ -148,6 +148,26 @@ export function diferencasDeAprovacao(
 }
 
 /** The Arrecadação payer is created with account `000000000000` until the real bank data arrives (ARR-19, ARR-32). */
+/** The Arrecadação payer as the transfer needs it: the account and the CPF/CNPJ that go into the CNAB header. */
+export interface CadastroArrecadacao {
+  conta: string | null;
+  cpfCnpj: string | null;
+}
+
+/**
+ * Why the Arrecadação account cannot be used yet, or null when it can (ARR-19, ARR-32). The CNAB header carries
+ * the account and the CPF/CNPJ, so an empty or all-zero value in either blocks preparing and approving.
+ */
+export function pendenciaCadastroArrecadacao(pagador: CadastroArrecadacao | null | undefined): string | null {
+  if (!pagador || isContaPlaceholder(pagador.conta)) {
+    return 'A conta Arrecadação ainda não tem os dados bancários cadastrados.';
+  }
+  if (isContaPlaceholder(pagador.cpfCnpj)) {
+    return 'A conta Arrecadação ainda não tem o CPF/CNPJ cadastrado.';
+  }
+  return null;
+}
+
 export function isContaPlaceholder(conta: string | null | undefined): boolean {
   return !conta || conta.trim() === '' || /^0+$/.test(conta.trim());
 }

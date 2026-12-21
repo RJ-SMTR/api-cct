@@ -4,7 +4,7 @@ import { PAGADOR_ID_POR_CONTA } from '../novo-remessa/service/dashboard-pagament
 import { hojeEmBrasilia } from '../novo-remessa/service/proximo-pagamento.utils';
 import { TransferenciaCalculoService } from './transferencia-calculo.service';
 import { NovoPreparo, PreparoRegistro, TransferenciaArrecadacaoRepository } from './transferencia-arrecadacao.repository';
-import { CONTAS_TRANSFERENCIA, cicloParaPreparoAutomatico, isContaPlaceholder } from './transferencia-arrecadacao.utils';
+import { CONTAS_TRANSFERENCIA, cicloParaPreparoAutomatico, pendenciaCadastroArrecadacao } from './transferencia-arrecadacao.utils';
 
 export type AutorPreparo = { userId: number } | 'job';
 
@@ -19,9 +19,9 @@ export class TransferenciaPreparoService {
 
   /** `data`: any day of the cycle; `hoje`: Brasília day. */
   async preparar(data: string, autor: AutorPreparo, hoje: string = hojeEmBrasilia()): Promise<PreparoRegistro | null> {
-    const arrecadacao = await this.repository.pagadorArrecadacao();
-    if (!arrecadacao || isContaPlaceholder(arrecadacao.conta)) {
-      throw recusar('A conta Arrecadação ainda não tem os dados bancários cadastrados.');
+    const pendencia = pendenciaCadastroArrecadacao(await this.repository.pagadorArrecadacao());
+    if (pendencia) {
+      throw recusar(pendencia);
     }
 
     let calculo: Awaited<ReturnType<TransferenciaCalculoService['calcular']>>;
