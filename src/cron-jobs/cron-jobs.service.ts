@@ -1058,6 +1058,12 @@ export class CronJobsService {
 
       if (tipo === 'MODAL') {
         await this.ordemPagamentoService.sincronizarOrdensPagamento(dataInicio, dataFim, CONSORCIOS_E_MODAIS_SINCRONIZADOS);
+        // JAE vem de outra tabela do BigQuery; uma falha dele não pode impedir o agrupamento dos demais.
+        try {
+          await this.ordemPagamentoService.sincronizarOrdensEntidade(dataInicio, dataFim);
+        } catch (error) {
+          this.logger.error(`Erro ao sincronizar as ordens do JAE: ${error?.message}`, error?.stack, METHOD);
+        }
       } else {
         await this.ordemPagamentoService.sincronizarOrdensPagamentoGuardador(dataInicio, dataFim);
       }

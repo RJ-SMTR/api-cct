@@ -9,6 +9,7 @@ import { BigqueryTransacaoRepository } from './repositories/bigquery-transacao.r
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { BigqueryTransacaoDiario } from './entities/transaca-diario.entity';
 import { BigqueryOrdemPagamentoGuardadorRepository } from './repositories/bigquery-ordem-pagamento-guardador.repository';
+import { BigqueryOrdemEntidadeService } from './services/bigquery-ordem-entidade.service';
 
 @Module({
   imports: [ConfigModule, SettingsModule, TypeOrmModule.forFeature([BigqueryTransacaoDiario])],
@@ -17,6 +18,7 @@ import { BigqueryOrdemPagamentoGuardadorRepository } from './repositories/bigque
     BigqueryOrdemPagamentoService,
     BigqueryOrdemPagamentoRepository,
     BigqueryOrdemPagamentoGuardadorRepository,
+    BigqueryOrdemEntidadeService,
     BigqueryTransacaoRepository,
     BigqueryTransacaoService,
   ],
@@ -24,6 +26,7 @@ import { BigqueryOrdemPagamentoGuardadorRepository } from './repositories/bigque
     BigqueryService,
     BigqueryOrdemPagamentoRepository,
     BigqueryOrdemPagamentoGuardadorRepository,
+    BigqueryOrdemEntidadeService,
     BigqueryOrdemPagamentoService,
     BigqueryTransacaoRepository,
     BigqueryTransacaoService,
