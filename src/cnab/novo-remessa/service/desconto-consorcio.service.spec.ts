@@ -107,6 +107,17 @@ describe('DescontoConsorcioService', () => {
       await esperarErro(service.criar(dto(parcial), USUARIO), 400);
     });
 
+    it('accepts every consortium of the screen, including JAE and Metrô', async () => {
+      for (const consorcio of ['GTU', 'Intersul', 'Internorte', 'JAE', 'MobiRio', 'Santa Cruz', 'Transcarioca', 'TUSE', 'VLT', 'Metrô']) {
+        await expect(service.criar(dto({ consorcio, efeito: 'retido' }), USUARIO)).resolves.toMatchObject({ consorcio });
+      }
+    });
+
+    it('refuses a modal as consortium', async () => {
+      await esperarErro(service.criar(dto({ consorcio: 'STPC' }), USUARIO), 400);
+    });
+
+
     it('accepts a description of 200 characters, the separate debit for Intersul and a single cycle', async () => {
       const entrada = dto({ descritivo: 'a'.repeat(200), efeito: 'debito_a_parte', cicloFim: '2026-12-15' });
 
