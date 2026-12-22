@@ -18,6 +18,8 @@ export interface DescontoListado extends DescontoResposta {
 
 /** Only Intersul has part of the payment debited separately by the bank (ADR 0024). */
 const CONSORCIO_COM_DEBITO_A_PARTE = 'Intersul';
+/** Consórcios que aceitam desconto: os da conta Bilhetagem (inclui JAE) e o Metrô, que tem arquivo próprio mas o mesmo preparo. */
+const CONSORCIOS_COM_DESCONTO = [...CONSORCIOS_BILHETAGEM, 'Metrô'];
 const TAMANHO_DESCRITIVO = 200;
 /** First amount that does not fit `numeric(14,2)`. */
 const LIMITE_VALOR = 1e12;
@@ -85,7 +87,7 @@ export class DescontoConsorcioService {
 
   private validar(consorcio: string, dto: AlterarDescontoConsorcioDto) {
     const { efeito, forma, quantia } = dto;
-    if (!CONSORCIOS_BILHETAGEM.includes(consorcio)) throw erro('Consórcio inválido.');
+    if (!CONSORCIOS_COM_DESCONTO.includes(consorcio)) throw erro('Consórcio inválido.');
     if (!EFEITOS_DESCONTO.includes(efeito)) throw erro('Efeito do desconto inválido.');
     if (efeito === 'debito_a_parte' && consorcio !== CONSORCIO_COM_DEBITO_A_PARTE) throw erro(`"Débito à parte" só vale para a ${CONSORCIO_COM_DEBITO_A_PARTE}.`);
     if (!FORMAS_DESCONTO.includes(forma)) throw erro('Informe se o desconto é por percentual ou por valor.');
