@@ -87,7 +87,7 @@ export class CronJobsService {
   public jobsConfig: ICronJob[] = [];
 
   private static readonly MODAIS = ['STPC', 'STPL', 'TEC'];
-  private static readonly CONSORCIOS = ['VLT', 'Intersul', 'Transcarioca', 'Internorte', 'MobiRio', 'Santa Cruz', 'MOBI-Rio BUM', 'TUSE', 'GTU'];
+  private static readonly CONSORCIOS = ['VLT', 'Intersul', 'Transcarioca', 'Internorte', 'MobiRio', 'Santa Cruz', 'MOBI-Rio BUM', 'TUSE', 'GTU', 'JAE'];
 
   constructor(
     private configService: ConfigService,
@@ -1058,6 +1058,12 @@ export class CronJobsService {
 
       if (tipo === 'MODAL') {
         await this.ordemPagamentoService.sincronizarOrdensPagamento(dataInicio, dataFim, CONSORCIOS_E_MODAIS_SINCRONIZADOS);
+        // JAE vem de outra tabela do BigQuery; uma falha dele não pode impedir o agrupamento dos demais.
+        try {
+          await this.ordemPagamentoService.sincronizarOrdensEntidade(dataInicio, dataFim);
+        } catch (error) {
+          this.logger.error(`Erro ao sincronizar as ordens do JAE: ${error?.message}`, error?.stack, METHOD);
+        }
       } else {
         await this.ordemPagamentoService.sincronizarOrdensPagamentoGuardador(dataInicio, dataFim);
       }

@@ -19,7 +19,7 @@ import {
 } from '../repository/pagamento-consorcio.repository';
 
 /** Mesma lista usada pelo job de geração de remessa (cron-jobs.service.ts). */
-const CONSORCIOS = ['VLT', 'Intersul', 'Transcarioca', 'Internorte', 'MobiRio', 'Santa Cruz', 'MOBI-Rio BUM', 'TUSE', 'GTU'];
+const CONSORCIOS = ['VLT', 'Intersul', 'Transcarioca', 'Internorte', 'MobiRio', 'Santa Cruz', 'MOBI-Rio BUM', 'TUSE', 'GTU', 'JAE'];
 /** Só é pago sozinho e tem arquivo próprio: não entra no preparo de "todos". */
 export const METRO = 'Metrô';
 const TODOS_DA_TELA = [...CONSORCIOS, METRO];

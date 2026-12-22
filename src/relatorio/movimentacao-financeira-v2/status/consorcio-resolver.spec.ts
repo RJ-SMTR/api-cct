@@ -28,6 +28,7 @@ describe('consorcio-resolver', () => {
     'STPL',
     'TEC',
     'GTU',
+    'JAE',
   ];
 
   const normalize = (sql: string) => sql.replace(/\s+/g, ' ').trim();

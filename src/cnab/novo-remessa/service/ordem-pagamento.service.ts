@@ -3,6 +3,8 @@ import { DeepPartial } from 'typeorm';
 import * as xlsx from 'xlsx';
 import { BigqueryOrdemPagamentoDTO } from 'src/bigquery/dtos/bigquery-ordem-pagamento.dto';
 import { BigqueryOrdemPagamentoService } from 'src/bigquery/services/bigquery-ordem-pagamento.service';
+import { BigqueryOrdemEntidadeService } from 'src/bigquery/services/bigquery-ordem-entidade.service';
+import { entidadeDiaParaOrdem, NOME_CONSORCIO_JAE } from 'src/bigquery/utils/ordem-entidade-dia.mapper';
 import { UsersService } from 'src/users/users.service';
 import { CustomLogger } from 'src/utils/custom-logger';
 import { OrdemPagamentoListFilters, OrdemPagamentoRepository } from '../repository/ordem-pagamento.repository';
@@ -59,7 +61,8 @@ export class OrdemPagamentoService {
 
   constructor(private ordemPagamentoRepository: OrdemPagamentoRepository,
     private ordemPagamentoGuardadorRepository: OrdemPagamentoGuardadorRepository,
-    private bigqueryOrdemPagamentoService: BigqueryOrdemPagamentoService, private usersService: UsersService) { }
+    private bigqueryOrdemPagamentoService: BigqueryOrdemPagamentoService, private usersService: UsersService,
+    private bigqueryOrdemEntidadeService?: BigqueryOrdemEntidadeService) { }
 
   async findPermissionarioListPaginated(
     page: number,
@@ -406,6 +409,100 @@ export class OrdemPagamentoService {
     };
   }
 
+  /**
+   * Sincroniza as ordens do JAE (BigQuery `ordem_pagamento_entidade_dia`) para `ordem_pagamento`, na janela de
+   * `data_ordem`. Mesma regra dos consórcios (nova -> insere, idêntica -> descarta, mudou e livre -> atualiza,
+   * mudou e contida -> quarentena), com a chave `bqId` NEGATIVO (`-id`) para não colidir com o id das ordens de
+   * consórcio. O dono é o usuário de mesmo CNPJ. Não grava a reconciliação diária: ela é por data para os
+   * consórcios e seria sobrescrita com os números só do JAE.
+   * A consulta ao BigQuery roda antes de qualquer gravação: se falhar, nada do JAE é gravado.
+   */
+  async sincronizarOrdensEntidade(
+    dataInicialDate: Date,
+    dataFinalDate: Date,
+    contexto: ContextoSincronismoOrdens = {},
+  ): Promise<ResultadoSincronismoOrdens> {
+    const METHOD = 'sincronizarOrdensEntidade';
+    const linhas = await this.bigqueryOrdemEntidadeService!.findMany(dataInicialDate, dataFinalDate);
+    const ordens = linhas.map(entidadeDiaParaOrdem);
+
+    const dataInicio = dataInicialDate.toISOString().slice(0, 10);
+    const dataFim = dataFinalDate.toISOString().slice(0, 10);
+    const sync = this.ordemPagamentoRepository.sync;
+    const execucaoId = await sync.iniciarExecucao({
+      origem: contexto.origem ?? 'cron',
+      usuarioId: contexto.usuarioId,
+      forcar: true,
+      janelaInicio: dataInicio,
+      janelaFim: dataFim,
+      consorcios: [NOME_CONSORCIO_JAE],
+    });
+    const contagens = { encontradas: ordens.length, novas: 0, identicas: 0, alteradas: 0, contidas: 0, ignoradas: 0, erros: 0 };
+
+    try {
+      const existentes = await sync.buscarPorBqIds(ordens.map((o) => Number(o.id)));
+      for (const ordem of ordens) {
+        if (!ordem.operadoraCpfCnpj) {
+          contagens.ignoradas += 1;
+          continue;
+        }
+        try {
+          const existente = existentes.get(Number(ordem.id));
+          let userId: number | undefined = existente?.userId ?? undefined;
+          if (!existente || (userId === undefined && this.ordemLivreParaVincular(existente))) {
+            const dono = await this.resolverUsuarioDaEntidade(ordem.operadoraCpfCnpj);
+            userId = dono;
+            if (existente && dono !== undefined) {
+              await sync.vincularUsuario(existente.id, dono);
+              existente.userId = dono;
+            }
+          }
+          const resultado = await sync.aplicar(BigQueryToOrdemPagamento.convert(ordem, userId), existente, execucaoId);
+          if (resultado === 'nova') contagens.novas += 1;
+          else if (resultado === 'identica') contagens.identicas += 1;
+          else if (resultado === 'alterada') contagens.alteradas += 1;
+          else if (resultado === 'contida') contagens.contidas += 1;
+          else {
+            contagens.alteradas += 1;
+            contagens.contidas += 1;
+          }
+        } catch (error) {
+          contagens.erros += 1;
+          this.logger.error(`Erro ao sincronizar ordem ${ordem.idOrdemPagamento} do ${NOME_CONSORCIO_JAE}: ${error.message}`, METHOD);
+        }
+      }
+      await sync.finalizarExecucao(execucaoId, 'concluida', contagens);
+    } catch (error) {
+      await sync.finalizarExecucao(execucaoId, 'erro', contagens, error?.message);
+      throw error;
+    }
+
+    return {
+      dataInicio,
+      dataFim,
+      encontradasNoBigQuery: ordens.length,
+      inseridas: contagens.novas,
+      puladoPorContagemIgual: false,
+      execucaoId,
+      identicas: contagens.identicas,
+      alteradas: contagens.alteradas,
+      contidas: contagens.contidas,
+      ignoradas: contagens.ignoradas,
+      erros: contagens.erros,
+    };
+  }
+
+  /** Usuário cujo CPF/CNPJ (só dígitos) é o da entidade; `undefined` se não houver (a ordem entra sem usuário). */
+  private async resolverUsuarioDaEntidade(cpfCnpj: string): Promise<number | undefined> {
+    try {
+      const user = await this.usersService.getOne({ cpfCnpj });
+      return user?.id;
+    } catch (error) {
+      if (!(error instanceof HttpException)) throw error;
+      return undefined;
+    }
+  }
+
   private ordemLivreParaVincular(ordem: OrdemPagamento): boolean {
     return ordem.ordemPagamentoAgrupadoId == null && ordem.ordemPagamentoAgrupadoGratuidadeId == null;
   }
@@ -475,7 +572,27 @@ export class OrdemPagamentoService {
     if (dias > MAX_DIAS_SINCRONISMO_MANUAL) {
       throw new HttpException({ error: `O período máximo é de ${MAX_DIAS_SINCRONISMO_MANUAL} dias (pedido: ${dias}).` }, HttpStatus.BAD_REQUEST);
     }
-    return this.sincronizarOrdensPagamento(dataInicio, dataFim, consorcio?.length ? consorcio : CONSORCIOS_E_MODAIS_SINCRONIZADOS, true, { origem: 'manual', usuarioId });
+    const contexto: ContextoSincronismoOrdens = { origem: 'manual', usuarioId };
+    const pedidos = consorcio?.length ? consorcio : CONSORCIOS_E_MODAIS_SINCRONIZADOS;
+    // JAE vem de outra tabela do BigQuery: sai da lista dos consórcios e roda no seu próprio sincronismo.
+    const querJae = this.bigqueryOrdemEntidadeService != null && (consorcio?.length ? consorcio.includes(NOME_CONSORCIO_JAE) : true);
+    const demais = pedidos.filter((nome) => nome !== NOME_CONSORCIO_JAE);
+    if (demais.length === 0) {
+      return this.sincronizarOrdensEntidade(dataInicio, dataFim, contexto);
+    }
+    const resultado = await this.sincronizarOrdensPagamento(dataInicio, dataFim, demais, true, contexto);
+    if (!querJae) return resultado;
+    const jae = await this.sincronizarOrdensEntidade(dataInicio, dataFim, contexto);
+    return {
+      ...resultado,
+      encontradasNoBigQuery: resultado.encontradasNoBigQuery + jae.encontradasNoBigQuery,
+      inseridas: resultado.inseridas + jae.inseridas,
+      identicas: (resultado.identicas ?? 0) + (jae.identicas ?? 0),
+      alteradas: (resultado.alteradas ?? 0) + (jae.alteradas ?? 0),
+      contidas: (resultado.contidas ?? 0) + (jae.contidas ?? 0),
+      ignoradas: (resultado.ignoradas ?? 0) + (jae.ignoradas ?? 0),
+      erros: (resultado.erros ?? 0) + (jae.erros ?? 0),
+    };
   }
 
   async sincronizarOrdensPagamentoGuardador(dataCapturaInicialDate: Date, dataCapturaFinalDate: Date) {

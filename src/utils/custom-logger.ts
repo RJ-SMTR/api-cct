@@ -73,7 +73,7 @@ export class CustomLogger extends Logger {
 
   private getTimestamp() {
     let now = new Date();
-    now = addMinutes(now, global.__localTzOffset);
+    now = addMinutes(now, global.__localTzOffset ?? 0);
     const formattedTimestamp = format(now, 'dd/MM/yyyy, HH:mm:ss');
     return formattedTimestamp;
   }
