@@ -59,6 +59,7 @@ Métodos de `CronJobsService` em `src/cron-jobs/cron-jobs.service.ts`, todos ter
 - **Seleção das ordens:** `pagamentoUnico` → `getOrdensUnicas`; pendentes → `getOrdensPendentes`; senão `getOrdens`. Para guardadores usa `getOrdemPagamentoGuardador`.
 - Cria `HeaderArquivo` (reaproveita um existente em `remessaGerado`; senão pega o próximo NSA em `SettingsService.getNextNSA`), `HeaderLote` (crédito em conta corrente para o banco 104; TED, forma de lançamento `41`, nos demais) e, por `gerarDetalheAB`, `DetalheA` e `DetalheB`. Cada ordem preparada passa a `StatusRemessaEnum.PreparadoParaEnvio`. NSR de TED e de conta corrente são contados separadamente.
 - Abate pagamento indevido do favorecido (`pagamentoIndevidoService.findByNome`). Favorecido sem `bankCode` não entra na remessa.
+- **Conta de destino:** o agrupamento copia a conta do cadastro para `OrdemPagamentoAgrupadoHistorico`, e o CNAB usa essa cópia. No preparo, `gerarDetalheAB` atualiza a cópia se o cadastro mudou depois do agrupamento, só enquanto o status é `Criado`. Troca de conta depois do preparo não entra no arquivo: é preciso limpar o preparo e preparar de novo.
 
 ### 5. Texto CNAB 240
 - **Método:** `RemessaService.gerarCnabText(headerName, pagamentoUnico, isPendente, consorcios)`, com os layouts em `src/cnab/`.

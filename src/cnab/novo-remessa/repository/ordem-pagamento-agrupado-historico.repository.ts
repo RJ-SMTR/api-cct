@@ -23,6 +23,11 @@ export class OrdemPagamentoAgrupadoHistoricoRepository {
     return await this.ordemPagamentoAgrupadoHistoricoRepository.save(dto);
   }
 
+  /** Changes the bank account of a payment that has not been prepared yet; any other status is left untouched. */
+  public async updateConta(id: number, conta: Partial<OrdemPagamentoAgrupadoHistorico>): Promise<void> {
+    await this.ordemPagamentoAgrupadoHistoricoRepository.update({ id, statusRemessa: StatusRemessaEnum.Criado }, conta);
+  }
+
   public async findOne(fields: EntityCondition<OrdemPagamentoAgrupadoHistorico>): Promise<OrdemPagamentoAgrupadoHistorico[]> {
     return await this.ordemPagamentoAgrupadoHistoricoRepository.find({
       where: fields,

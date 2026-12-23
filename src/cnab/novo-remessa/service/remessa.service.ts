@@ -23,6 +23,7 @@ import { StatusRemessaEnum } from "src/cnab/enums/novo-remessa/status-remessa.en
 import { isEmpty } from "class-validator";
 import { PagadorService } from "src/cnab/service/pagamento/pagador.service";
 import { OrdemPagamentoAgrupadoHistorico } from "../entity/ordem-pagamento-agrupado-historico.entity";
+import { User } from "src/users/entities/user.entity";
 import { DetalhesToCnab } from "../convertTo/detalhes-to-cnab.convert";
 import { CnabRegistros104Pgto } from "src/cnab/interfaces/cnab-240/104/pagamento/cnab-registros-104-pgto.interface";
 import { Cnab104PgtoTemplates } from "src/cnab/templates/cnab-240/104/pagamento/cnab-104-pgto-templates.const";
@@ -50,6 +51,29 @@ export function dadosFavorecidoFaltantes(user?: { fullName?: string | null; bank
     vazio(user?.bankAccountDigit) ? 'dígito da conta' : null,
   ].filter(Boolean);
   return faltantes.length ? faltantes.join(', ') : null;
+}
+
+/** Bank account copied from the user into the payment history. */
+export type ContaHistorico = Pick<OrdemPagamentoAgrupadoHistorico, 'userBankCode' | 'userBankAgency' | 'userBankAccount' | 'userBankAccountDigit' | 'userBankAccountType'>;
+
+/**
+ * The account in the CNAB file comes from the copy made when the payment was grouped, which may be days old. Returns the user's
+ * current account when that copy is outdated, or null when there is nothing to update. Only payments not yet prepared
+ * (status Criado) change: from then on the copy is the record of where the money was sent.
+ */
+export function contaAtualSeMudou(historico?: Partial<OrdemPagamentoAgrupadoHistorico> | null, user?: User | null): ContaHistorico | null {
+  if (!historico || !user || historico.statusRemessa !== StatusRemessaEnum.Criado) return null;
+  const { bankCode, bankAgency, bankAccount, bankAccountDigit } = user;
+  if (!bankCode || !bankAgency || !bankAccount || !bankAccountDigit) return null;
+  const atual: ContaHistorico = {
+    userBankCode: String(bankCode),
+    userBankAgency: bankAgency,
+    userBankAccount: bankAccount,
+    userBankAccountDigit: bankAccountDigit,
+    userBankAccountType: user.bankAccountType ?? 'corrente',
+  };
+  const mudou = (Object.keys(atual) as (keyof ContaHistorico)[]).some((campo) => atual[campo] !== historico[campo]);
+  return mudou ? atual : null;
 }
 
 /**
@@ -254,7 +278,7 @@ export class RemessaService {
 
           if (headerLote) {
             if (headerLote.formaLancamento === Cnab104FormaLancamento.TED) {
-              detB = await this.gerarDetalheAB(headerLote, opa, nsrTed, indevido ? indevido[0] : indevido, pagamentoUnico, numeroDocumentoRef, valorMaximoIndevido);
+              detB = await this.gerarDetalheAB(headerLote, opa, nsrTed, indevido ? indevido[0] : indevido, pagamentoUnico, numeroDocumentoRef, valorMaximoIndevido, user);
               if (detB === null) {
                 descartar(ordens[i].id, `favorecido ${user.id}: o detalhe B não foi gravado`);
               }
@@ -264,7 +288,7 @@ export class RemessaService {
                 nsrTed = detB.nsr + 1;
               }
             } else if (headerLote.formaLancamento === Cnab104FormaLancamento.CreditoContaPoupanca) {
-              detB = await this.gerarDetalheAB(headerLote, opa, nsrPoupanca, indevido ? indevido[0] : indevido, pagamentoUnico, numeroDocumentoRef, valorMaximoIndevido);
+              detB = await this.gerarDetalheAB(headerLote, opa, nsrPoupanca, indevido ? indevido[0] : indevido, pagamentoUnico, numeroDocumentoRef, valorMaximoIndevido, user);
               if (detB === null) {
                 descartar(ordens[i].id, `favorecido ${user.id}: o detalhe B não foi gravado`);
               }
@@ -274,7 +298,7 @@ export class RemessaService {
                 nsrPoupanca = detB.nsr + 1;
               }
             } else {
-              detB = await this.gerarDetalheAB(headerLote, opa, nsrCC, indevido ? indevido[0] : indevido, pagamentoUnico, numeroDocumentoRef, valorMaximoIndevido);
+              detB = await this.gerarDetalheAB(headerLote, opa, nsrCC, indevido ? indevido[0] : indevido, pagamentoUnico, numeroDocumentoRef, valorMaximoIndevido, user);
               if (detB === null) {
                 descartar(ordens[i].id, `favorecido ${user.id}: o detalhe B não foi gravado`);
               }
@@ -484,12 +508,19 @@ export class RemessaService {
   }
 
   private async gerarDetalheAB(headerLote: HeaderLote, ordem: OrdemPagamentoAgrupado, nsr: number,
-    indevido?: PagamentoIndevidoDTO, pagamentoUnico?: boolean, numeroDocumentoRef?: { value: number }, valorMaximoIndevido = VALOR_MAXIMO_DESCONTO_INDEVIDO_PADRAO) {
+    indevido?: PagamentoIndevidoDTO, pagamentoUnico?: boolean, numeroDocumentoRef?: { value: number }, valorMaximoIndevido = VALOR_MAXIMO_DESCONTO_INDEVIDO_PADRAO, user?: User) {
     let ultimoHistorico;
     if (pagamentoUnico) {
       ultimoHistorico = await this.ordemPagamentoAgrupadoService.getHistoricoUnico(ordem.id);
     } else {
       ultimoHistorico = ordem.ordensPagamentoAgrupadoHistorico[ordem.ordensPagamentoAgrupadoHistorico.length - 1];
+    }
+
+    const contaAtual = contaAtualSeMudou(ultimoHistorico, user);
+    if (contaAtual) {
+      await this.ordemPagamentoAgrupadoService.salvarContaHistorico(ultimoHistorico.id, contaAtual);
+      this.logger.log(`Remessa: agrupamento ${ordem.id} atualizado para a conta atual do favorecido ${user?.id} (banco ${ultimoHistorico.userBankCode} -> ${contaAtual.userBankCode})`);
+      Object.assign(ultimoHistorico, contaAtual);
     }
 
     const detalheA = await this.existsDetalheA(ultimoHistorico)
