@@ -36,6 +36,7 @@
     "src/cnab/novo-remessa/service/pagamento-unico.utils.spec.ts",
     "src/cnab/novo-remessa/service/proximo-pagamento.service.spec.ts",
     "src/cnab/novo-remessa/service/proximo-pagamento.utils.spec.ts",
+    "src/cnab/novo-remessa/service/remessa.service.conta-atual.spec.ts",
     "src/cnab/novo-remessa/service/remessa.service.debitar-indevido.spec.ts",
     "src/cnab/novo-remessa/service/remessa.service.favorecido.spec.ts",
     "src/cnab/novo-remessa/service/remessa.service.indevido-preparo.spec.ts",

@@ -138,6 +138,10 @@ export class OrdemPagamentoAgrupadoService {
     await this.ordemPagamentoAgrupadoHistRepository.save(historico);
   }
 
+  async salvarContaHistorico(idHistorico: number, conta: Partial<OrdemPagamentoAgrupadoHistorico>) {
+    await this.ordemPagamentoAgrupadoHistRepository.updateConta(idHistorico, conta);
+  }
+
 
   private async agruparOrdensPendentes(dataInicial: Date, dataFinal: Date, dataPgto: Date, pagador: Pagador, idsFavorecidos?: string[]) {
      await this.ordemPagamentoRepository.agruparOrdensPendentesConsorcio(dataInicial, dataFinal, dataPgto, pagador, idsFavorecidos);
