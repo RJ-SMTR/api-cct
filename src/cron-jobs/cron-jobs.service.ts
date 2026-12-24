@@ -36,6 +36,7 @@ import { OrdemPagamentoAgrupadoService } from '../cnab/novo-remessa/service/orde
 import { AllPagadorDict } from '../cnab/interfaces/pagamento/all-pagador-dict.interface';
 import { DistributedLockService } from '../cnab/novo-remessa/service/distributed-lock.service';
 import { nextFriday, nextThursday, previousFriday, isFriday, isThursday } from 'date-fns';
+import { diaUtilAPartirDe } from 'src/utils/feriados';
 import { BigqueryTransacaoService } from 'src/bigquery/services/bigquery-transacao.service';
 import { formatDateISODate } from 'src/utils/date-utils';
 
@@ -977,7 +978,8 @@ export class CronJobsService {
       dataPagamento = nextFriday(today);
     }
 
-    return { dataInicio, dataFim, dataPagamento };
+    // Nunca marca pagamento em feriado ou fim de semana: vai para o primeiro dia útil seguinte. O período das ordens não muda.
+    return { dataInicio, dataFim, dataPagamento: diaUtilAPartirDe(dataPagamento) };
   }
 
   async executarSincronizacaoEAgrupamento(
