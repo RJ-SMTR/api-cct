@@ -87,6 +87,9 @@ export interface OpcoesDescontoIndevido {
   valorMaximo?: number;
 }
 
+/** Pagamentos lidos em paralelo na geracao do arquivo (mesmo tamanho de bloco do preparo). */
+const TAMANHO_LOTE_LEITURA_CNAB = 25;
+
 @Injectable()
 export class RemessaService {
   private logger = new CustomLogger(RemessaService.name, { timestamp: true });
@@ -344,21 +347,27 @@ export class RemessaService {
       }
     }
 
+    // As leituras de cada pagamento sao independentes entre si: saem em blocos paralelos para o arquivo de milhares de
+    // pagamentos nao estourar a espera da tela. A montagem continua sequencial, na ordem dos detalhes.
+    const lerPagamento = async (detalheA: any) => {
+      const [historico, detalheB] = await Promise.all([
+        isPendente
+          ? this.ordemPagamentoAgrupadoService.getHistoricosOrdemDetalheA(detalheA.id, pagamentoUnico, isPendente)
+          : this.ordemPagamentoAgrupadoService.getHistoricosOrdemDetalheA(detalheA.id, pagamentoUnico, false, consorcios, gratuidade),
+        this.detalheBService.findDetalheBDetalheAId(detalheA.id),
+      ]);
+      return { historico, detalheB };
+    };
+
     for (let i = 0; i < headersLote.length; i++) {
       const detalhesA = await this.detalheAService.getDetalheAHeaderLote(headersLote[i].id);
+      const leituras: Awaited<ReturnType<typeof lerPagamento>>[] = [];
+      for (let inicio = 0; inicio < detalhesA.length; inicio += TAMANHO_LOTE_LEITURA_CNAB) {
+        leituras.push(...(await Promise.all(detalhesA.slice(inicio, inicio + TAMANHO_LOTE_LEITURA_CNAB).map(lerPagamento))));
+      }
 
       for (let index = 0; index < detalhesA.length; index++) {
-        let historico;
-        this.logger.debug(`NSR: ${detalhesA[index].nsr}`)
-        if (isPendente) {
-          historico = await this.ordemPagamentoAgrupadoService.getHistoricosOrdemDetalheA(detalhesA[index].id, pagamentoUnico, isPendente);
-        } else {
-          historico = await this.ordemPagamentoAgrupadoService.getHistoricosOrdemDetalheA(detalhesA[index].id, pagamentoUnico, false, consorcios, gratuidade);
-        }
-
-        this.logger.debug(`BANK: ${historico.userBankCode} - ${historico.username}`)
-
-        const detalheB = await this.detalheBService.findDetalheBDetalheAId(detalhesA[index].id);
+        const { historico, detalheB } = leituras[index];
 
         const detalhes = await DetalhesToCnab.convert(detalhesA[index], detalheB, historico);
         // O valor real da efetivação é campo de retorno do banco: na remessa vai zerado.
