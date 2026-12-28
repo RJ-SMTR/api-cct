@@ -122,6 +122,23 @@ describe('RemessaService.gerarListaCnab - distribuicao dos pagamentos nos lotes'
     ]);
   });
 
+  it('le os pagamentos em blocos paralelos de ate 25 e mantem a ordem, mesmo com respostas fora de ordem', async () => {
+    let emAndamento = 0;
+    let pico = 0;
+    (service as any).ordemPagamentoAgrupadoService.getHistoricosOrdemDetalheA = jest.fn(async (id: number) => {
+      pico = Math.max(pico, ++emAndamento);
+      await new Promise((resolve) => setTimeout(resolve, id % 3));
+      emAndamento--;
+      return { username: 'x', userBankCode: 341 };
+    });
+    const ids = Array.from({ length: 60 }, (_, i) => i + 1);
+    headerLoteService.findAll.mockResolvedValue([lote(1, '41')]);
+    detalheAService.getDetalheAHeaderLote.mockResolvedValue(ids.map((id) => detalheA(id)));
+
+    expect((await gerar())[0].docs).toEqual(ids);
+    expect(pico).toBe(25);
+  });
+
   it('sem nenhum pagamento nos lotes, nao gera arquivo', async () => {
     headerLoteService.findAll.mockResolvedValue([lote(1, '41'), lote(2, '01')]);
     detalheAService.getDetalheAHeaderLote.mockResolvedValue([]);

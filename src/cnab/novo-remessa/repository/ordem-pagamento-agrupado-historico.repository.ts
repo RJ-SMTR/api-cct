@@ -114,15 +114,13 @@ export class OrdemPagamentoAgrupadoHistoricoRepository {
 
     const queryRunner = this.dataSource.createQueryRunner();
 
-    queryRunner.connect();
-
-    const result: any[] = await queryRunner.manager.query(query);
-
-    const oph = result.map((i) => new OrdemPagamentoAgrupadoHistoricoDTO(i));
-
-    queryRunner.release()
-
-    return oph[0];
+    try {
+      await queryRunner.connect();
+      const result: any[] = await queryRunner.manager.query(query);
+      return result.map((i) => new OrdemPagamentoAgrupadoHistoricoDTO(i))[0];
+    } finally {
+      await queryRunner.release();
+    }
   }
 
   public async getHistorico(detalheAId: number): Promise<OrdemPagamentoAgrupadoHistorico[]> {
