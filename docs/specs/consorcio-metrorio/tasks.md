@@ -9,7 +9,16 @@ Implement these tasks with the `tlc-spec-driven` skill: **activate it by name an
 ---
 
 **Design**: `docs/specs/consorcio-metrorio/design.md`
-**Status**: In Progress
+**Status**: Phases 1–3 implemented in `stag` (constante `Metrô`, não `Metrorio` — ver nota em `spec.md`); Phase 4 (relatórios/docs) e Phase 5 (app-cct) pendentes.
+
+> **Nota (2026-12-29):** a implementação real não seguiu exatamente este plano por task:
+> - **T1–T3** (listas de consórcio): feito, mas sem os nomes `METRORIO`/`CONSORCIOS_TERCA_SEXTA`/`CONSORCIOS_DIARIOS`; a constante final é `METRO = 'Metrô'` em `pagamento-consorcio.service.ts`, e `CONSORCIOS_E_MODAIS_SINCRONIZADOS` em `ordem-pagamento.service.ts` já inclui `'Metrô'`.
+> - **T4** (fluxo parametrizado): feito, mas sem sincronismo prévio dentro do preparo do Metrô (diferente do "Done when" original) — o preparo só agrupa o que o job horário já sincronizou.
+> - **T5** (controller dedicado `pagamentos/metrorio`): **não feito** — o Metrô reusa `pagamentos/consorcios/*` com `consorcio=Metrô` (mecanismo de pagamento individual já existente).
+> - **T6–T7** (agendamento D+1): feito — `periodoDoMetro`, `DIAS_METRO`, tipo `'metro'` em `TIPOS_AGENDAMENTO`, execução via `agendamento-pagamento.service.ts`. Além disso foi criado um calendário de feriados (`periodoDoMetro` considera feriados cadastrados), que esta spec listava como Out of Scope.
+> - **T8–T9** (relatórios): **não feito** — `consorcio-resolver.ts` ainda não lista `'Metrô'`.
+> - **T10** (RN/`CONTEXT.md`): **não feito**.
+> - **T11–T13** (app-cct): não verificado neste repositório (api-cct); como T5 não foi feito, a tela do app-cct (se existir) precisaria chamar `pagamentos/consorcios` com `consorcio=Metrô`, não `pagamentos/metrorio`.
 
 Repositórios:
 - api-cct: worktree `api-cct/.claude/worktrees/consorcio-metrorio`, branch `feat/consorcio-metrorio`.

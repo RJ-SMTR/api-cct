@@ -2,15 +2,23 @@
 
 Origem: issue RJ-SMTR/app-cct#715 — "Criação e inserção de novo consorcio Metrorio".
 
+> **Nota de implementação (atualizada 2026-12-29):** o P1 (MVP) já está implementado em `stag`, mas com nomenclatura e desenho de endpoint diferentes do previsto nesta spec:
+> - A constante usada no código é **`'Metrô'`** (export `METRO`), não `'Metrorio'`/`METRORIO`. O header de arquivo é `HeaderName.METRO`, o tipo de agendamento é `'metro'`.
+> - Não existe rota dedicada `pagamentos/metrorio/*`. O Metrô reusa os endpoints `pagamentos/consorcios/{preparar,gerar-remessa,enviar-banco,preparo}` com `consorcio=Metrô` no corpo/query — o mesmo mecanismo de "pagamento individual" que já existia para TUSE/GTU.
+> - O sincronismo do BigQuery do Metrô **não** é feito dentro do preparo (como dizia METRO-07); ele entra pela lista `CONSORCIOS_E_MODAIS_SINCRONIZADOS` do job horário já existente (`ordem-pagamento.service.ts`), e o preparo do Metrô só agrupa o que já foi sincronizado.
+> - Há tratamento de feriado (`periodoDoMetro`, tabela `feriado`), apesar de esta spec listar "Calendário de feriados" como Out of Scope — foi adicionado durante a implementação.
+> - P2 (telas do app-cct) e P2/P3 de relatórios e documentação (`CONTEXT.md`, `docs/rn/`) **continuam pendentes**: `Metrô` ainda não está na lista de `consorcio-resolver.ts` nem em `CONTEXT.md`.
+> - Ver tabela de rastreabilidade abaixo para o status por requisito.
+
 ## Problem Statement
 
 O Metrorio passa a receber pela CCT, mas o sistema só conhece os 9 consórcios atuais, todos pagos em janelas de terça/sexta. Falta sincronizar as ordens do Metrorio do BigQuery, pagá-las num ciclo D+1 (dia útil seguinte) com remessa própria e permitir que o financeiro agende e opere esse pagamento como já faz com os consórcios.
 
 ## Goals
 
-- [ ] Ordens do Metrorio sincronizadas do BigQuery para `ordem_pagamento` e pagas em D+1 útil, numa remessa CNAB separada da remessa dos consórcios.
-- [ ] Zero mudança no conjunto de favorecidos e no período do pagamento terça/sexta dos 9 consórcios atuais e dos modais.
-- [ ] Financeiro consegue agendar (seg–sex) o preparo do Metrorio e gerar/enviar a remessa pela tela, sem deploy.
+- [x] Ordens do Metrô sincronizadas do BigQuery para `ordem_pagamento` e pagas em D+1 útil, numa remessa CNAB separada da remessa dos consórcios.
+- [x] Zero mudança no conjunto de favorecidos e no período do pagamento terça/sexta dos 9 consórcios atuais e dos modais.
+- [ ] Financeiro consegue agendar (seg–sex) o preparo do Metrô e gerar/enviar a remessa **pela tela** — backend pronto (reusando `pagamentos/consorcios/*` com `consorcio=Metrô`); tela do app-cct não verificada nesta revisão.
 
 ## Out of Scope
 
@@ -181,34 +189,34 @@ O Metrorio passa a receber pela CCT, mas o sistema só conhece os 9 consórcios 
 
 | Requirement ID | Story | Phase | Status |
 | --- | --- | --- | --- |
-| METRO-01 | P1: Sincronizado, fora do ciclo | Tasks | Pending |
-| METRO-02 | P1: Sincronizado, fora do ciclo | Tasks | Pending |
-| METRO-03 | P1: Sincronizado, fora do ciclo | Tasks | Pending |
-| METRO-04 | P1: Período D+1 | Tasks | Pending |
-| METRO-05 | P1: Período D+1 | Tasks | Pending |
-| METRO-06 | P1: Período D+1 | Tasks | Pending |
-| METRO-07 | P1: Preparar/gerar/enviar | Tasks | Pending |
-| METRO-08 | P1: Preparar/gerar/enviar | Tasks | Pending |
-| METRO-09 | P1: Preparar/gerar/enviar | Tasks | Pending |
-| METRO-10 | P1: Preparar/gerar/enviar | Tasks | Pending |
-| METRO-11 | P1: Preparar/gerar/enviar | Tasks | Pending |
-| METRO-12 | P1: Preparar/gerar/enviar | Tasks | Pending |
-| METRO-13 | P1: Agendamento | Tasks | Pending |
-| METRO-14 | P1: Agendamento | Tasks | Pending |
-| METRO-15 | P1: Agendamento | Tasks | Pending |
-| METRO-16 | P1: Agendamento | Tasks | Pending |
-| METRO-17 | P1: Agendamento | Tasks | Pending |
-| METRO-18 | P2: Telas app-cct | Tasks | Pending |
-| METRO-19 | P2: Telas app-cct | Tasks | Pending |
-| METRO-20 | P2: Telas app-cct | Tasks | Pending |
-| METRO-21 | P2: Relatórios | Tasks | Pending |
-| METRO-22 | P3: Documentação | Tasks | Pending |
+| METRO-01 | P1: Sincronizado, fora do ciclo | Implemented | Done — constante é `METRO = 'Metrô'` (não `METRORIO`), em `pagamento-consorcio.service.ts` |
+| METRO-02 | P1: Sincronizado, fora do ciclo | Implemented | Done — `CONSORCIOS_E_MODAIS_SINCRONIZADOS` em `ordem-pagamento.service.ts` inclui `'Metrô'` |
+| METRO-03 | P1: Sincronizado, fora do ciclo | Implemented | Done — lista `CONSORCIOS` de terça/sexta não inclui `'Metrô'` |
+| METRO-04 | P1: Período D+1 | Implemented | Done — `periodoDoMetro` em `agendamento-pagamento.utils.ts` |
+| METRO-05 | P1: Período D+1 | Implemented | Done — mesmo utilitário cobre segunda (sex+sáb+dom) |
+| METRO-06 | P1: Período D+1 | Implemented | Done — sáb/dom sem período |
+| METRO-07 | P1: Preparar/gerar/enviar | Diverged | Parcial — o preparo do Metrô **não** sincroniza o próprio período antes de agrupar; depende do job horário (que já sincroniza Metrô via METRO-02) |
+| METRO-08 | P1: Preparar/gerar/enviar | Implemented | Done — `prepararPagamentos(..., 'Metrô')` agrupa só `['Metrô']` |
+| METRO-09 | P1: Preparar/gerar/enviar | Implemented | Done — header próprio `HeaderName.METRO`, nunca reaproveita o de `CONSORCIO` |
+| METRO-10 | P1: Preparar/gerar/enviar | Diverged | Parcial — não há rota `pagamentos/metrorio/*`; reusa `pagamentos/consorcios/*` com `consorcio=Metrô` |
+| METRO-11 | P1: Preparar/gerar/enviar | Not verified | Comportamento de falha do BigQuery não conferido nesta revisão |
+| METRO-12 | P1: Preparar/gerar/enviar | Implemented | Done — consórcios de terça/sexta inalterados |
+| METRO-13 | P1: Agendamento | Implemented | Done — `TIPOS_AGENDAMENTO` inclui `'metro'` |
+| METRO-14 | P1: Agendamento | Implemented | Done, por outro caminho — agendamento `metro` força `diasSemana = DIAS_METRO` (seg–sex) em vez de validar a escolha do usuário |
+| METRO-15 | P1: Agendamento | N/A | A implementação não deixa escolher dia para `metro` (vide METRO-14), então não há mensagem de rejeição de fim de semana para ele |
+| METRO-16 | P1: Agendamento | Implemented | Done — mensagem de terça/sexta mantida para os demais tipos |
+| METRO-17 | P1: Agendamento | Implemented | Done — execução do agendamento usa `periodoDoMetro` e chama o preparo do Metrô |
+| METRO-18 | P2: Telas app-cct | Pending | Não verificado neste repo (app-cct é outro repositório) |
+| METRO-19 | P2: Telas app-cct | Pending | Idem — sem rota dedicada no backend (vide METRO-10), a tela precisaria usar `pagamentos/consorcios` com `consorcio=Metrô` |
+| METRO-20 | P2: Telas app-cct | Pending | Não verificado |
+| METRO-21 | P2: Relatórios | Pending | Confirmado pendente — `consorcio-resolver.ts` ainda não lista `'Metrô'` |
+| METRO-22 | P3: Documentação | Pending | Confirmado pendente — nada em `CONTEXT.md` ou `docs/rn/` sobre o Metrô |
 
-**Coverage:** 22 total, 0 mapped to tasks, 22 unmapped ⚠️ (mapped in tasks.md)
+**Coverage:** 22 total — 13 implementadas, 2 implementadas por caminho diferente do previsto, 1 não verificada, 6 pendentes (telas, relatórios, documentação). Ver nota de implementação no topo.
 
 ---
 
 ## Success Criteria
 
-- [ ] Com o usuário Metrorio cadastrado, um preparo numa quarta gera um `header_arquivo` `METRORIO` só com ordens de terça do Metrorio.
-- [ ] O preparo de consórcios de terça/sexta continua idêntico (mesma lista, mesmo header), verificado por teste.
+- [ ] Com o usuário Metrô cadastrado, um preparo no dia útil seguinte gera um `header_arquivo` `METRO` só com ordens do Metrô do dia útil anterior (código pronto; não confirmado com cadastro real/produção nesta revisão).
+- [x] O preparo de consórcios de terça/sexta continua idêntico (mesma lista, mesmo header), coberto por `pagamento-consorcio.individual.spec.ts` e `pagamento-consorcio.metro-requisitos.spec.ts`.
