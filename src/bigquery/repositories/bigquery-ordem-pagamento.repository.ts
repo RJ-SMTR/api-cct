@@ -5,6 +5,16 @@ import { BigqueryService, BigquerySource } from '../bigquery.service';
 import { BigqueryOrdemPagamento } from '../entities/ordem-pagamento.bigquery.entity';
 import { IBigqueryFindOrdemPagamento, IBigqueryFindOrdemPagamentoGuardador } from '../interfaces/bigquery-find-ordem-pagamento.interface';
 
+/** No BigQuery o consórcio vem como "METRÔ"; no sistema (telas, preparo, descontos) ele é "Metrô". */
+const METRO_NO_BIGQUERY = 'METRÔ';
+const METRO_NO_SISTEMA = 'Metrô';
+
+const nomesNoBigQuery = (nomes: string[]) =>
+  nomes.map((nome) => (nome === METRO_NO_SISTEMA ? METRO_NO_BIGQUERY : nome)).join("', '");
+
+const nomeNoSistema = <T extends string | null | undefined>(nome: T) =>
+  nome?.trim().toUpperCase() === METRO_NO_BIGQUERY ? METRO_NO_SISTEMA : nome;
+
 @Injectable()
 export class BigqueryOrdemPagamentoRepository {
   private logger = new CustomLogger('BigqueryOrdemPagamentoRepository', { timestamp: true });
@@ -57,6 +67,7 @@ export class BigqueryOrdemPagamentoRepository {
     const items: BigqueryOrdemPagamento[] = queryResult.map((i) => {
       delete i.status;
       delete i.count;
+      i.consorcio = nomeNoSistema(i.consorcio);
       i.valorDebito = bigToNumber(i.valorDebito);
       i.valorDescontoTaxa = bigToNumber(i.valorDescontoTaxa);
       i.valorEspecie = bigToNumber(i.valorEspecie);
@@ -144,7 +155,7 @@ export class BigqueryOrdemPagamentoRepository {
       `date(t.datetime_captura) BETWEEN '${startDate}' AND '${endDate}' AND o.tipo_documento = 'CNPJ' ` +
       'AND t.valor_total_transacao_liquido > 0 AND c.consorcio <> \'STPC\'';
     if (args.consorcioName?.length) {
-      qWhere += ` AND c.consorcio IN ('${args.consorcioName.join("', '")}')`
+      qWhere += ` AND c.consorcio IN ('${nomesNoBigQuery(args.consorcioName)}')`
     }
     return qWhere;
   }
@@ -156,7 +167,7 @@ export class BigqueryOrdemPagamentoRepository {
       `date(t.datetime_captura) BETWEEN '${startDate}' AND '${endDate}' AND o.tipo_documento = 'CPF' ` +
       'AND t.valor_total_transacao_liquido > 0';
     if (args.consorcioName?.length) {
-      qWhere += ` AND c.consorcio IN ('${args.consorcioName.join("', '")}')`;
+      qWhere += ` AND c.consorcio IN ('${nomesNoBigQuery(args.consorcioName)}')`;
     }
     return qWhere;
   }  

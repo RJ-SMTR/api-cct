@@ -8,6 +8,6 @@ describe('Sincronismo de ordens: Metrô', () => {
     await repo.findMany({ startDate: new Date('2026-12-11'), endDate: new Date('2026-12-14'), consorcioName: CONSORCIOS_E_MODAIS_SINCRONIZADOS });
 
     const sql: string = query.mock.calls[0][1];
-    expect(sql.match(/c\.consorcio IN \([^)]*'Metrô'[^)]*\)/g)).toHaveLength(2);
+    expect(sql.match(/c\.consorcio IN \([^)]*'METRÔ'[^)]*\)/g)).toHaveLength(2);
   });
 });
