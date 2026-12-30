@@ -181,6 +181,13 @@ export class OrdemPagamentoRepository {
     return Number(total ?? 0);
   }
 
+  public async sumValorGratuidadeFiltered(filters?: OrdemPagamentoListFilters): Promise<number> {
+    const where = this.buildListFiltersWhere(filters);
+    // a coluna aceita nulo, e o tipo do TypeORM só lista as numéricas.
+    const total = await this.ordemPagamentoRepository.sum('valorGratuidade' as 'valor', where);
+    return Number(total ?? 0);
+  }
+
   public async findOrdensPagamentoAgrupadasPorMes(userId: number, targetDate: Date): Promise<OrdemPagamentoAgrupadoMensalDto[]> {
     const query = `
 WITH
