@@ -64,6 +64,8 @@ export interface ContaResumoExtrato {
   resultado: number;
   porDia: DiaResumo[];
   porHistorico: HistoricoResumo[];
+  /** Ordens do período não enviadas ao banco por pendência de cadastro (só nas contas que pagam ordens). */
+  pendenciaCadastro?: { qtd: number; valor: number };
 }
 
 const arredondar = (n: number) => Math.round(n * 100) / 100;

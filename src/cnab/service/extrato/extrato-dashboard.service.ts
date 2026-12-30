@@ -1,6 +1,7 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { CONTAS_EXTRATO, ContaExtrato, ContaResumoExtrato, LinhaResumoExtrato, montarResumoExtrato, sqlContaExtrato } from './extrato-dashboard.utils';
+import { CONTAS_COM_ORDENS, LinhaPendenciaCadastro, TotaisPendenciaCadastro, sqlPendenciaCadastro } from './extrato-pendencia-cadastro';
 
 const DATA_ISO = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_DIAS = 366;
@@ -72,7 +73,41 @@ export class ExtratoDashboardService {
         GROUP BY 1, 2, 3, 4`,
       [periodo.dataInicio, periodo.dataFim],
     );
-    return { dataInicio: periodo.dataInicio, dataFim: periodo.dataFim, contas: montarResumoExtrato(linhas) };
+    const contas = await Promise.all(
+      montarResumoExtrato(linhas).map(async (c) =>
+        CONTAS_COM_ORDENS[c.conta] ? { ...c, pendenciaCadastro: await this.totaisPendenciaCadastro(c.conta, periodo) } : c,
+      ),
+    );
+    return { dataInicio: periodo.dataInicio, dataFim: periodo.dataFim, contas };
+  }
+
+  private async totaisPendenciaCadastro(conta: ContaExtrato, { dataInicio, dataFim }: FiltroPeriodoExtrato): Promise<TotaisPendenciaCadastro> {
+    const [totais] = await this.dataSource.query(
+      `${sqlPendenciaCadastro(conta)}
+       SELECT count(*)::int AS qtd, COALESCE(round(sum(valor)::numeric, 2), 0)::float AS valor FROM pendentes WHERE motivo IS NOT NULL`,
+      [dataInicio, dataFim],
+    );
+    return { qtd: totais?.qtd ?? 0, valor: totais?.valor ?? 0 };
+  }
+
+  /** As ordens que compõem a linha "Pendência Cadastro" do extrato, paginadas. */
+  async pendenciaCadastro(filtro: FiltroPeriodoExtrato & { conta: ContaExtrato; page?: number; pageSize?: number }) {
+    if (!CONTAS_COM_ORDENS[filtro.conta]) {
+      throw new HttpException({ error: 'Conta inválida.' }, HttpStatus.UNPROCESSABLE_ENTITY);
+    }
+    this.validarPeriodo(filtro);
+    const page = Math.max(1, Math.floor(Number(filtro.page)) || 1);
+    const pageSize = Math.min(2000, Math.max(1, Math.floor(Number(filtro.pageSize)) || 100));
+    const totais = await this.totaisPendenciaCadastro(filtro.conta, filtro);
+    const itens: LinhaPendenciaCadastro[] = await this.dataSource.query(
+      `${sqlPendenciaCadastro(filtro.conta)}
+       SELECT id, "dataOrdem", "dataCaptura", consorcio, operadora, "cpfCnpj", "nomeCadastro", motivo, faltando,
+              round(valor::numeric, 2)::float AS valor
+         FROM pendentes WHERE motivo IS NOT NULL
+        ORDER BY motivo, operadora, "dataCaptura", id LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
+      [filtro.dataInicio, filtro.dataFim],
+    );
+    return { total: totais.qtd, valorTotal: totais.valor, page, pageSize, itens };
   }
 
   private condicoes(filtro: FiltroDetalheExtrato) {
