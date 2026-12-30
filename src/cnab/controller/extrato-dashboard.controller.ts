@@ -48,6 +48,13 @@ export class ExtratoDashboardController {
     return this.service.detalhe(filtroDaQuery(q));
   }
 
+  /** Ordens não enviadas por pendência de cadastro (linha "Não Enviado" do extrato). */
+  @Get('pendencia-cadastro')
+  @HttpCode(HttpStatus.OK)
+  pendenciaCadastro(@Query() q: Record<string, string>) {
+    return this.service.pendenciaCadastro(filtroDaQuery(q));
+  }
+
   @Get('exportar')
   @HttpCode(HttpStatus.OK)
   exportar(@Query() q: Record<string, string>) {
