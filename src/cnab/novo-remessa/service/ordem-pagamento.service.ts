@@ -64,10 +64,11 @@ export class OrdemPagamentoService {
     page: number,
     limit: number,
     filters?: OrdemPagamentoListFilters,
-  ): Promise<{ data: any[]; count: number; valorTotal: number }> {
-    const [[data, count], valorTotal] = await Promise.all([
+  ): Promise<{ data: any[]; count: number; valorTotal: number; valorTotalGratuidade: number }> {
+    const [[data, count], valorTotal, valorTotalGratuidade] = await Promise.all([
       this.ordemPagamentoRepository.findAllPaginated(page, limit, filters),
       this.ordemPagamentoRepository.sumValorFiltered(filters),
+      this.ordemPagamentoRepository.sumValorGratuidadeFiltered(filters),
     ]);
 
     return {
@@ -77,9 +78,11 @@ export class OrdemPagamentoService {
         nomeConsorcio: ordem.nomeConsorcio,
         nomeOperadora: ordem.nomeOperadora,
         valor: Number(ordem.valor),
+        valorGratuidade: Number(ordem.valorGratuidade ?? 0),
       })),
       count,
       valorTotal,
+      valorTotalGratuidade,
     };
   }
 
