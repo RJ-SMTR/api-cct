@@ -1,7 +1,7 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { CONTAS_EXTRATO, ContaExtrato, ContaResumoExtrato, LinhaResumoExtrato, montarResumoExtrato, sqlContaExtrato } from './extrato-dashboard.utils';
-import { CONTAS_COM_ORDENS, LinhaPendenciaCadastro, TotaisPendenciaCadastro, sqlPendenciaCadastro } from './extrato-pendencia-cadastro';
+import { CONTAS_COM_ORDENS, LinhaPendenciaCadastro, TotaisPendenciaCadastro, cicloDoPeriodo, sqlPendenciaCadastro } from './extrato-pendencia-cadastro';
 
 const DATA_ISO = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_DIAS = 366;
@@ -81,16 +81,18 @@ export class ExtratoDashboardService {
     return { dataInicio: periodo.dataInicio, dataFim: periodo.dataFim, contas };
   }
 
-  private async totaisPendenciaCadastro(conta: ContaExtrato, { dataInicio, dataFim }: FiltroPeriodoExtrato): Promise<TotaisPendenciaCadastro> {
+  private async totaisPendenciaCadastro(conta: ContaExtrato, periodo: FiltroPeriodoExtrato): Promise<TotaisPendenciaCadastro> {
+    const ciclo = cicloDoPeriodo(periodo.dataInicio, periodo.dataFim);
+    if (!ciclo) return { qtd: 0, valor: 0 };
     const [totais] = await this.dataSource.query(
       `${sqlPendenciaCadastro(conta)}
        SELECT count(*)::int AS qtd, COALESCE(round(sum(valor)::numeric, 2), 0)::float AS valor FROM pendentes WHERE motivo IS NOT NULL`,
-      [dataInicio, dataFim],
+      [ciclo.dataInicio, ciclo.dataFim],
     );
     return { qtd: totais?.qtd ?? 0, valor: totais?.valor ?? 0 };
   }
 
-  /** As ordens que compõem a linha "Pendência Cadastro" do extrato, paginadas. */
+  /** As ordens que compõem a linha "PENDÊNCIA DE CADASTRO" do extrato, paginadas. */
   async pendenciaCadastro(filtro: FiltroPeriodoExtrato & { conta: ContaExtrato; page?: number; pageSize?: number }) {
     if (!CONTAS_COM_ORDENS[filtro.conta]) {
       throw new HttpException({ error: 'Conta inválida.' }, HttpStatus.UNPROCESSABLE_ENTITY);
@@ -98,6 +100,8 @@ export class ExtratoDashboardService {
     this.validarPeriodo(filtro);
     const page = Math.max(1, Math.floor(Number(filtro.page)) || 1);
     const pageSize = Math.min(2000, Math.max(1, Math.floor(Number(filtro.pageSize)) || 100));
+    const ciclo = cicloDoPeriodo(filtro.dataInicio, filtro.dataFim);
+    if (!ciclo) return { total: 0, valorTotal: 0, cicloInicio: null, cicloFim: null, page, pageSize, itens: [] };
     const totais = await this.totaisPendenciaCadastro(filtro.conta, filtro);
     const itens: LinhaPendenciaCadastro[] = await this.dataSource.query(
       `${sqlPendenciaCadastro(filtro.conta)}
@@ -105,9 +109,9 @@ export class ExtratoDashboardService {
               round(valor::numeric, 2)::float AS valor
          FROM pendentes WHERE motivo IS NOT NULL
         ORDER BY motivo, operadora, "dataCaptura", id LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
-      [filtro.dataInicio, filtro.dataFim],
+      [ciclo.dataInicio, ciclo.dataFim],
     );
-    return { total: totais.qtd, valorTotal: totais.valor, page, pageSize, itens };
+    return { total: totais.qtd, valorTotal: totais.valor, cicloInicio: ciclo.dataInicio, cicloFim: ciclo.dataFim, page, pageSize, itens };
   }
 
   private condicoes(filtro: FiltroDetalheExtrato) {
