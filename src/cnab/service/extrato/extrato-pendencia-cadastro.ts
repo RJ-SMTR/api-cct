@@ -1,7 +1,8 @@
+import { periodoDoPagamento } from 'src/cnab/novo-remessa/service/agendamento-pagamento.utils';
 import { ContaExtrato } from './extrato-dashboard.utils';
 
 /**
- * "Não enviado por pendência de cadastro": ordens capturadas no período, ainda não enviadas ao banco, cujo favorecido
+ * "Não enviado por pendência de cadastro": ordens dos ciclos de pagamento do período, ainda não enviadas ao banco, cujo favorecido
  * não pode entrar no arquivo (sem usuário, bloqueado ou com dados bancários incompletos). Cada conta paga um valor da
  * ordem: Bilhetagem o valor líquido, CETT a gratuidade. A conta Rotativo (guardadores) não usa estas ordens.
  */
@@ -9,6 +10,19 @@ export const CONTAS_COM_ORDENS: Partial<Record<ContaExtrato, { valor: string; gr
   bilhetagem: { valor: 'op.valor', grupo: 'op."ordemPagamentoAgrupadoId"', filtro: 'op.valor <> 0' },
   cett: { valor: 'op."valorGratuidade"', grupo: 'op."ordemPagamentoAgrupadoGratuidadeId"', filtro: 'op."valorGratuidade" > 0' },
 };
+
+/**
+ * Capturas que os pagamentos do período cobrem: cada terça paga de sexta a segunda e cada sexta paga de terça a quinta.
+ * Sem terça nem sexta no período não há ciclo.
+ */
+export function cicloDoPeriodo(dataInicio: string, dataFim: string): { dataInicio: string; dataFim: string } | null {
+  const ciclos: { dataInicio: string; dataFim: string }[] = [];
+  for (let ms = Date.parse(dataInicio); ms <= Date.parse(dataFim); ms += 86400000) {
+    const ciclo = periodoDoPagamento(new Date(ms).toISOString().slice(0, 10));
+    if (ciclo) ciclos.push(ciclo);
+  }
+  return ciclos.length ? { dataInicio: ciclos[0].dataInicio, dataFim: ciclos[ciclos.length - 1].dataFim } : null;
+}
 
 export interface TotaisPendenciaCadastro {
   qtd: number;

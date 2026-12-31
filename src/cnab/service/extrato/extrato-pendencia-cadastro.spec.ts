@@ -25,9 +25,31 @@ describe('Extrato: não enviado por pendência de cadastro', () => {
 
     const resposta = await service.pendenciaCadastro({ ...periodo, conta: 'bilhetagem', page: 2, pageSize: 25 });
 
-    expect(resposta).toEqual({ total: 30, valorTotal: 300, page: 2, pageSize: 25, itens: [linha] });
+    expect(resposta).toEqual({ total: 30, valorTotal: 300, cicloInicio: '2026-11-27', cicloFim: '2026-12-28', page: 2, pageSize: 25, itens: [linha] });
     expect(query.mock.calls[1][0]).toContain('LIMIT 25 OFFSET 25');
-    expect(query.mock.calls[1][1]).toEqual(['2026-12-01', '2026-12-30']);
+    expect(query.mock.calls[1][1]).toEqual(['2026-11-27', '2026-12-28']);
+  });
+
+  it.each([
+    ['terça: de sexta a segunda', '2026-12-29', '2026-12-25', '2026-12-28'],
+    ['sexta: de terça a quinta', '2026-12-18', '2026-12-15', '2026-12-17'],
+  ])('na %s', async (_nome, dia, inicio, fim) => {
+    const query = jest.fn().mockResolvedValue([{ qtd: 1, valor: 1 }]);
+    const service = new ExtratoDashboardService({ query } as any);
+
+    await service.pendenciaCadastro({ dataInicio: dia, dataFim: dia, conta: 'bilhetagem' });
+
+    expect(query.mock.calls.map((c) => c[1])).toEqual([[inicio, fim], [inicio, fim]]);
+  });
+
+  it('sem terça nem sexta no período não há pendência', async () => {
+    const query = jest.fn();
+    const service = new ExtratoDashboardService({ query } as any);
+
+    const resposta = await service.pendenciaCadastro({ dataInicio: '2026-12-30', dataFim: '2026-12-30', conta: 'cett' });
+
+    expect(resposta).toMatchObject({ total: 0, itens: [] });
+    expect(query).not.toHaveBeenCalled();
   });
 
   it('recusa conta que não paga ordens e período inválido', async () => {
